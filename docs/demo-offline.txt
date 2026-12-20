@@ -1,0 +1,72 @@
+Offline replay. Claude's turns are scripted so this runs without an API key.
+The tool calls, their results and the report below are real. Use --live for a real run.
+
+
+--- turn 1 ---
+claude: I'll start with a scan of the whole repo.
+-> scan_crypto {"subdir":"."}
+<- scan_crypto: [ |   { |     "rule": "libp2p-noise",
+
+--- turn 2 ---
+claude: Three candidates in one file. Reading it, and the notes for Noise and peer identity.
+-> read_file {"path":"src/node.ts","start_line":1,"end_line":0}
+<- read_file:    1 | import { createLibp2p } from 'libp2p' |    2 | import { tcp } from '@libp2p/tcp' |    3 | import { noise } from '@chainsafe/libp2p-noise'
+-> pqc_reference {"topic":"libp2p-noise"}
+<- pqc_reference: - js-libp2p's usual encrypter is `noise()` from `@chainsafe/libp2p-noise`, which |   runs `Noise_XX_25519_ChaChaPoly_SHA256`. The X25519 exchange is exposed to 
+-> pqc_reference {"topic":"libp2p-identity"}
+<- pqc_reference: - A libp2p peer ID is derived from the peer's public key. Ed25519 keys are small |   enough to inline in an identity multihash. An ML-DSA-65 public key (1952 B)
+
+--- turn 3 ---
+claude: The Noise encrypter is the real risk. The Ed25519 identity can wait until ML-DSA peer IDs are released.
+-> propose_change {"file":"src/node.ts","line_start":3,"line_end":13,"category":"key-exchange","current_code":"import { noise } from '@chainsafe/libp2p-noise'\n...\nconne...","proposed_code":"import { noise } from '@chainsafe/libp2p-noise'\n// Hybrid...","explanation":"Every connection uses Noise XX with X25519, so recorded t...","migration_notes":"The hybrid encrypter is not released for js-libp2p yet, s...","confidence":"medium"}
+<- propose_change: Recorded proposal 1 for src/node.ts:3.
+-> skip_finding {"file":"src/node.ts","line":8,"reason":"Ed25519 peer identity. ML-DSA identities are not in relea..."}
+<- skip_finding: Recorded that src/node.ts:8 needs no change.
+
+--- turn 4 ---
+claude: The node uses classical Noise (X25519) for every connection and an Ed25519 peer identity. I proposed listing a hybrid X25519 + ML-KEM-768 Noise encrypter ahead of plain Noise and left the identity for later. The most important thing to check is the hybrid encrypter's package name and protocol id, because the js release is still pending.
+
+==================== report ====================
+
+# PQC migration report for libp2p-noise-basic
+
+## Summary
+
+The node uses classical Noise (X25519) for every connection and an Ed25519 peer identity. I proposed listing a hybrid X25519 + ML-KEM-768 Noise encrypter ahead of plain Noise and left the identity for later. The most important thing to check is the hybrid encrypter's package name and protocol id, because the js release is still pending.
+
+Scanner candidates: 3. Proposed changes: 1. Left as is: 1.
+
+## Proposed changes
+
+### 1. src/node.ts:3-13 (key-exchange, medium confidence)
+
+Every connection uses Noise XX with X25519, so recorded traffic could be decrypted later by a quantum computer. Listing a hybrid X25519 + ML-KEM-768 encrypter first gives upgraded peers hybrid key exchange while older peers still negotiate plain Noise.
+
+Current:
+
+```ts
+import { noise } from '@chainsafe/libp2p-noise'
+...
+connectionEncrypters: [noise()],
+```
+
+Proposed:
+
+```ts
+import { noise } from '@chainsafe/libp2p-noise'
+// Hybrid X25519 + ML-KEM-768 Noise (XXhfs). Pending: no released js package yet,
+// see libp2p/js-libp2p#3683 and libp2p/specs#727 for the work in progress.
+import { noiseHfs } from './pending/noise-hfs.js'
+...
+connectionEncrypters: [noiseHfs(), noise()],
+```
+
+Migration notes: The hybrid encrypter is not released for js-libp2p yet, so the import is a placeholder. Check the package name and protocol id once the js work lands. The handshake grows by about 2.3 KB.
+
+## Left as is
+
+- src/node.ts:8. Ed25519 peer identity. ML-DSA identities are not in released js-libp2p, and forging needs a quantum computer at the time of attack, so this waits until after the Noise change.
+
+---
+Turns: 4. Tokens: 0 in, 0 out, 0 read from cache.
+

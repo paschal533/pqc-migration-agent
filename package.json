@@ -1,0 +1,36 @@
+{
+  "name": "pqc-migration-agent",
+  "version": "0.1.0",
+  "description": "A small Claude agent that finds classical key exchange and signatures in a JS/TS repo and proposes post-quantum (ML-KEM / ML-DSA) changes.",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "pqc-agent": "dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node -e \"require('fs').cpSync('src/knowledge','dist/knowledge',{recursive:true})\"",
+    "typecheck": "tsc -p tsconfig.check.json",
+    "test": "vitest run",
+    "agent": "tsx src/cli.ts",
+    "scan": "tsx src/cli.ts --scan-only",
+    "eval": "tsx eval/run-eval.ts",
+    "demo": "tsx demo/demo.ts"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.23.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ]
+}

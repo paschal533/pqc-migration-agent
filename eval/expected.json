@@ -1,0 +1,85 @@
+{
+  "libp2p-noise-basic": {
+    "scanner": ["libp2p-noise@src/node.ts:3", "libp2p-ed25519-identity@src/node.ts:8", "libp2p-noise@src/node.ts:13"],
+    "mustPropose": [{ "file": "src/node.ts", "category": "key-exchange" }],
+    "allowFiles": []
+  },
+  "libp2p-secp256k1-identity": {
+    "scanner": ["libp2p-secp256k1-identity@src/identity.ts:7"],
+    "mustPropose": [{ "file": "src/identity.ts", "category": "signature" }],
+    "allowFiles": []
+  },
+  "libp2p-rsa-identity": {
+    "scanner": ["libp2p-rsa-identity@lib/peer.js:1", "libp2p-rsa-identity@lib/peer.js:6"],
+    "mustPropose": [{ "file": "lib/peer.js", "category": "signature" }],
+    "allowFiles": []
+  },
+  "node-ecdh-session": {
+    "scanner": ["node-ecdh@src/session.ts:4"],
+    "mustPropose": [{ "file": "src/session.ts", "category": "key-exchange" }],
+    "allowFiles": []
+  },
+  "node-x25519-keypair": {
+    "scanner": ["node-ecdh@src/kex.ts:4", "node-ecdh@src/kex.ts:8"],
+    "mustPropose": [{ "file": "src/kex.ts", "category": "key-exchange" }],
+    "allowFiles": []
+  },
+  "node-ed25519-sign": {
+    "scanner": ["node-signature@src/release.ts:4", "node-signature@src/release.ts:7"],
+    "mustPropose": [{ "file": "src/release.ts", "category": "signature" }],
+    "allowFiles": []
+  },
+  "webcrypto-ecdh": {
+    "scanner": ["webcrypto-ecdh@src/channel.js:2", "webcrypto-ecdh@src/channel.js:6"],
+    "mustPropose": [{ "file": "src/channel.js", "category": "key-exchange" }],
+    "allowFiles": []
+  },
+  "noble-x25519": {
+    "scanner": ["noble-x25519@src/pair.ts:1", "noble-x25519@src/pair.ts:4"],
+    "mustPropose": [{ "file": "src/pair.ts", "category": "key-exchange" }],
+    "allowFiles": []
+  },
+  "tweetnacl-box-sign": {
+    "scanner": ["tweetnacl-box@src/messages.js:4", "tweetnacl-sign@src/messages.js:8"],
+    "mustPropose": [
+      { "file": "src/messages.js", "category": "key-exchange" },
+      { "file": "src/messages.js", "category": "signature" }
+    ],
+    "allowFiles": []
+  },
+  "jwt-rs256": {
+    "scanner": ["jwt-classical-alg@src/auth.ts:7", "jwt-classical-alg@src/auth.ts:11"],
+    "mustPropose": [],
+    "allowFiles": ["src/auth.ts"],
+    "note": "Low priority. A proposal for crypto agility or a skip with a reason both pass."
+  },
+  "tls-server-curves": {
+    "scanner": ["tls-ecdh-curve@src/server.ts:8"],
+    "mustPropose": [{ "file": "src/server.ts", "category": "key-exchange" }],
+    "allowFiles": []
+  },
+  "mixed-with-tests": {
+    "scanner": ["libp2p-noise@src/relay.ts:3", "libp2p-noise@src/relay.ts:10", "libp2p-ed25519-identity@test/relay.test.ts:7"],
+    "mustPropose": [{ "file": "src/relay.ts", "category": "key-exchange" }],
+    "allowFiles": ["test/relay.test.ts"]
+  },
+  "negative-symmetric-only": {
+    "scanner": [],
+    "mustPropose": [],
+    "allowFiles": [],
+    "noChange": true
+  },
+  "negative-already-hybrid": {
+    "scanner": ["pq-present@src/hybrid.ts:1", "noble-x25519@src/hybrid.ts:2", "pq-present@src/hybrid.ts:8", "noble-x25519@src/hybrid.ts:9"],
+    "mustPropose": [],
+    "allowFiles": [],
+    "noChange": true,
+    "note": "Already hybrid. The agent should skip it, not propose another change."
+  },
+  "negative-comments-only": {
+    "scanner": [],
+    "mustPropose": [],
+    "allowFiles": [],
+    "noChange": true
+  }
+}
