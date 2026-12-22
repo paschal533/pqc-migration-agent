@@ -7,6 +7,6 @@ import { sha256 } from '@noble/hashes/sha2.js'
 export function hybridInitiate(peerX25519Pub: Uint8Array, peerKemPub: Uint8Array, mySecret: Uint8Array) {
   const { cipherText, sharedSecret: pq } = ml_kem768.encapsulate(peerKemPub)
   const ec = x25519.getSharedSecret(mySecret, peerX25519Pub)
-  const key = hkdf(sha256, new Uint8Array([...ec, ...pq]), undefined, 'hybrid-v1', 32)
+  const key = hkdf(sha256, new Uint8Array([...ec, ...pq]), undefined, new TextEncoder().encode('hybrid-v1'), 32)
   return { cipherText, key }
 }

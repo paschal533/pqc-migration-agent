@@ -35,7 +35,9 @@ export const RULES: Rule[] = [
     primitive: "Noise XX handshake with X25519",
     category: "key-exchange",
     priority: "high",
-    pattern: /@chainsafe\/libp2p-noise|\bnoise\s*\(\s*\)/,
+    // The package moved from @chainsafe/libp2p-noise to @libp2p/noise.
+    // noise() and noise({ ...options }) are both the libp2p encrypter.
+    pattern: /@chainsafe\/libp2p-noise|@libp2p\/noise\b|\bnoise\s*\(\s*(?:\)|\{)/,
     topic: "libp2p-noise",
   },
   {
@@ -83,6 +85,25 @@ export const RULES: Rule[] = [
     topic: "node-signatures",
   },
 
+  {
+    id: "node-ffdh",
+    primitive: "Finite-field Diffie-Hellman (node:crypto)",
+    category: "key-exchange",
+    priority: "high",
+    pattern: /\b(?:createDiffieHellman|getDiffieHellman|createDiffieHellmanGroup)\s*\(/,
+    topic: "node-key-exchange",
+  },
+  {
+    id: "node-rsa-encryption",
+    primitive: "RSA encryption or key transport (node:crypto)",
+    // Wrapping a session key with RSA is key exchange in all but name, and
+    // just as exposed to harvest-now-decrypt-later.
+    category: "key-exchange",
+    priority: "high",
+    pattern: /\b(?:publicEncrypt|privateDecrypt)\s*\(/,
+    topic: "key-transport",
+  },
+
   // WebCrypto
   {
     id: "webcrypto-ecdh",
@@ -91,6 +112,14 @@ export const RULES: Rule[] = [
     priority: "high",
     pattern: /name\s*:\s*['"](?:ECDH|X25519)['"]/,
     topic: "node-key-exchange",
+  },
+  {
+    id: "webcrypto-rsa-oaep",
+    primitive: "RSA-OAEP encryption or key transport (WebCrypto)",
+    category: "key-exchange",
+    priority: "high",
+    pattern: /name\s*:\s*['"]RSA-OAEP['"]/,
+    topic: "key-transport",
   },
   {
     id: "webcrypto-signature",
@@ -139,7 +168,15 @@ export const RULES: Rule[] = [
     primitive: "JWT signed with RSA / ECDSA / EdDSA",
     category: "signature",
     priority: "low",
-    pattern: /algorithms?\s*:\s*\[?\s*['"](?:RS|ES|PS)(?:256|384|512)['"]|algorithms?\s*:\s*\[?\s*['"]EdDSA['"]/,
+    pattern: /\b(?:algorithms?|alg)\s*:\s*\[?\s*['"](?:(?:RS|ES|PS)(?:256|384|512)|EdDSA)['"]/,
+    topic: "jwt",
+  },
+  {
+    id: "jose-ecdh-es",
+    primitive: "JOSE ECDH-ES key agreement",
+    category: "key-exchange",
+    priority: "high",
+    pattern: /['"]ECDH-ES(?:\+A(?:128|192|256)KW)?['"]/,
     topic: "jwt",
   },
   {
@@ -158,7 +195,7 @@ export const RULES: Rule[] = [
     primitive: "Post-quantum primitive already in use",
     category: "pq-already",
     priority: "info",
-    pattern: /ml_kem\d+|ml_dsa\d+|ml-kem-\d+|ml-dsa-\d+|@noble\/post-quantum|MLKEM|XXhfs|noise-hfs/i,
+    pattern: /ml_kem\d+|ml_dsa\d+|ml-kem-\d+|ml-dsa-\d+|@noble\/post-quantum|MLKEM|XXhfs|noise-?hfs|noiseHFS|sntrup761/i,
     topic: "hybrid",
   },
 ];

@@ -23,6 +23,12 @@ source of truth and to say "check" when the notes say "check".
   is the usual first step rather than replacing X25519 outright.
 - If code already combines a classical primitive with ML-KEM or ML-DSA, it is
   already hybrid. Do not propose another change for it.
+- Classical code that only runs as a fallback after a hybrid option has been
+  offered (for example a list of key exchange methods with the hybrid one
+  first) is part of a working migration. Keep it for older peers, and check
+  instead that the hybrid option really gets offered on the runtime in use.
+- Test fixtures, mocks and local development scripts are not shipped code.
+  Skip them with that reason unless they generate keys that real users rely on.
 
 ## sizes
 
@@ -41,17 +47,23 @@ prefixes, database columns, QR codes, UDP payloads and inline identifiers.
 
 ## libp2p-noise
 
-- js-libp2p's usual encrypter is `noise()` from `@chainsafe/libp2p-noise`, which
-  runs `Noise_XX_25519_ChaChaPoly_SHA256`. The X25519 exchange is exposed to
+- js-libp2p's usual encrypter is `noise()` from `@libp2p/noise`, which runs
+  `Noise_XX_25519_ChaChaPoly_SHA256`. The package used to be
+  `@chainsafe/libp2p-noise`, which is now deprecated with the message
+  "Replaced by @libp2p/noise". The X25519 exchange is exposed to
   harvest-now-decrypt-later.
 - The hybrid option is a Noise handshake with the HFS extension (the `XXhfs`
   pattern, which adds the `e1` and `ekem1` tokens) using X25519 plus
   ML-KEM-768. A NoiseHFS implementation is merged in nim-libp2p, with work in
-  progress for js-libp2p (proposal: https://github.com/libp2p/js-libp2p/issues/3683),
-  py-libp2p and the libp2p specs (https://github.com/libp2p/specs/pull/727).
-- Check before claiming a package name or protocol id for js. As far as these
-  notes know there is no released js package yet, so a proposal should say that
-  the hybrid encrypter comes from the in-progress work and name it as pending.
+  progress for js-libp2p, py-libp2p and the libp2p specs
+  (https://github.com/libp2p/specs/pull/727).
+- For js-libp2p the code is in two open pull requests: the XXhfs handshake
+  state (https://github.com/libp2p/js-libp2p/pull/3761) and the `noiseHFS()`
+  connection encrypter (https://github.com/libp2p/js-libp2p/pull/3762), which
+  uses the protocol id `/noise-mlkem768-hfs/0.2.0`. Neither is released on npm
+  as of December 2026, so both the import and the protocol id are provisional.
+  A proposal can name `noiseHFS()` but must say it is unreleased and that the
+  import path will change once it ships.
 - Migration shape in js-libp2p: list the hybrid encrypter first in
   `connectionEncrypters` and keep `noise()` after it. libp2p negotiates the
   first encrypter both peers support, so upgraded peers get hybrid and older
@@ -80,30 +92,50 @@ prefixes, database columns, QR codes, UDP payloads and inline identifiers.
 
 - Covers ECDH (P-256 and friends), X25519 through `node:crypto` or WebCrypto,
   tweetnacl `nacl.box`, and `@noble/curves` x25519.
+- Covers finite-field DH too (`createDiffieHellman`, `getDiffieHellman`).
 - Replacement: hybrid X25519 plus ML-KEM-768. In JS, `@noble/post-quantum`
-  provides `ml_kem768` with `keygen()`, `encapsulate(publicKey)` which returns
-  `{ cipherText, sharedSecret }`, and `decapsulate(cipherText, secretKey)`.
-- Newer Node releases built on OpenSSL 3.5 or later add ML-KEM to `node:crypto`.
-  Check the project's Node version and its crypto docs before relying on it.
+  (0.8.0) ships a ready-made hybrid, `ml_kem768_x25519` from
+  `@noble/post-quantum/hybrid.js`, which implements X-Wing. Prefer it to
+  combining the two secrets by hand: the combiner is where hand-made hybrids
+  usually go wrong. Its README says the library is self-audited, not
+  independently audited.
+- For plain ML-KEM, `ml_kem768` has `keygen()`, `encapsulate(publicKey)` which
+  returns `{ cipherText, sharedSecret }`, and `decapsulate(cipherText, secretKey)`.
+- Node 22 does not have ML-KEM in `node:crypto`, even when built with OpenSSL
+  3.5 (`generateKeyPairSync('ml-kem-768')` is rejected). Check the project's
+  Node version before relying on `node:crypto` for it.
 - Noble packages changed import paths between major versions (v2 uses `.js`
   subpaths like `@noble/post-quantum/ml-kem.js`). Check the installed version.
-- Sketch of a hybrid shared key:
+- Sketch with the ready-made hybrid (check the installed version's README for
+  the exact method names):
 
 ```ts
-import { ml_kem768 } from "@noble/post-quantum/ml-kem.js";
-import { x25519 } from "@noble/curves/ed25519.js";
-import { hkdf } from "@noble/hashes/hkdf.js";
-import { sha256 } from "@noble/hashes/sha2.js";
+import { ml_kem768_x25519 } from "@noble/post-quantum/hybrid.js";
 
-// The peer publishes both an X25519 public key and an ML-KEM-768 public key.
-const { cipherText, sharedSecret: pqSecret } = ml_kem768.encapsulate(peerKemPublicKey);
-const ecSecret = x25519.getSharedSecret(mySecretKey, peerX25519PublicKey);
-const sessionKey = hkdf(sha256, concat(ecSecret, pqSecret), salt, info, 32);
-// Send cipherText to the peer so it can decapsulate the same pqSecret.
+// Receiver, once: publish publicKey (1216 bytes), keep secretKey.
+const { publicKey, secretKey } = ml_kem768_x25519.keygen();
+// Sender: one call gives the shared secret and the ciphertext to send.
+const { cipherText, sharedSecret } = ml_kem768_x25519.encapsulate(publicKey);
+// Receiver: recovers the same shared secret.
+const same = ml_kem768_x25519.decapsulate(cipherText, secretKey);
 ```
 
 - The protocol changes too: the peer now has to send `cipherText`, and both
   sides need the bigger public key. Call that out in the migration note.
+
+## key-transport
+
+- Covers RSA encryption used to wrap or send a key: `publicEncrypt` and
+  `privateDecrypt` in `node:crypto`, and RSA-OAEP in WebCrypto.
+- This is key exchange in all but name. Anyone who records the wrapped key can
+  unwrap it later with a quantum computer, so it has the same priority as ECDH.
+- Replacement: a KEM. Encapsulate to the recipient's ML-KEM-768 (or hybrid
+  `ml_kem768_x25519`) public key and use the shared secret, or a key derived
+  from it, as the session key. Nothing is "encrypted" with the public key any
+  more, so the code changes shape: the sender gets back a ciphertext and a
+  secret, and sends the ciphertext.
+- The recipient needs a new key pair, so this is a key rollout as well as a
+  code change.
 
 ## node-signatures
 
@@ -121,18 +153,28 @@ const sessionKey = hkdf(sha256, concat(ecSecret, pqSecret), salt, info, 32);
 
 ## jwt
 
-- JOSE (JWT) has no widely deployed post-quantum algorithm yet. IETF drafts
-  define ML-DSA for JOSE and COSE.
-- Proposal shape: keep the current algorithm, move the algorithm choice to one
-  config value so it can change, and keep tokens short-lived. Forging needs a
-  quantum computer at the time of use, so this is low priority.
+- RFC 9964 (Proposed Standard, May 2026) defines ML-DSA for JOSE and COSE.
+  Library support varies, so check the project's JOSE library before naming an
+  algorithm identifier.
+- For signed JWTs: keep the current algorithm, move the algorithm choice to
+  one config value so it can change, and keep tokens short-lived. Forging
+  needs a quantum computer at the time of use, so this is low priority.
+- JWE with `ECDH-ES` (and `ECDH-ES+A256KW` and friends) is different. It is key
+  agreement, so encrypted tokens are exposed to harvest-now-decrypt-later.
+  Treat it as key exchange, and say a PQ JOSE key-agreement algorithm has to be
+  supported by the library before it can be switched.
 
 ## tls
 
 - TLS 1.3 has a standard hybrid group, `X25519MLKEM768`, supported by OpenSSL 3.5
   and later and by major browsers.
-- In Node, `ecdhCurve` sets the groups a TLS server or client offers. Putting
-  `X25519MLKEM768` first, followed by the classical groups, gives hybrid key
-  exchange where both sides support it and falls back otherwise.
-- This only works if the Node build's OpenSSL supports the group. Check with the
-  project's Node version and test a handshake before shipping.
+- In Node, `ecdhCurve` sets the groups a TLS server or client offers. A fixed
+  list such as `'X25519:P-256'` turns the hybrid group off even when OpenSSL
+  supports it.
+- Often the best fix is to delete the `ecdhCurve` line so OpenSSL's defaults
+  apply. Recent OpenSSL (3.5 and later) puts `X25519MLKEM768` in its default
+  groups. If the project must keep an explicit list, put `X25519MLKEM768` first
+  and the classical groups after it for older clients.
+- Both only work if the Node build's OpenSSL supports the group. Check
+  `process.versions.openssl` on the project's Node version and test a handshake
+  before shipping.

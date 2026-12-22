@@ -1,67 +1,162 @@
 {
   "libp2p-noise-basic": {
-    "scanner": ["libp2p-noise@src/node.ts:3", "libp2p-ed25519-identity@src/node.ts:8", "libp2p-noise@src/node.ts:13"],
-    "mustPropose": [{ "file": "src/node.ts", "category": "key-exchange" }],
+    "scanner": [
+      "libp2p-noise@src/node.ts:3",
+      "libp2p-ed25519-identity@src/node.ts:8",
+      "libp2p-noise@src/node.ts:13"
+    ],
+    "mustPropose": [
+      {
+        "file": "src/node.ts",
+        "category": "key-exchange"
+      }
+    ],
     "allowFiles": []
   },
   "libp2p-secp256k1-identity": {
-    "scanner": ["libp2p-secp256k1-identity@src/identity.ts:7"],
-    "mustPropose": [{ "file": "src/identity.ts", "category": "signature" }],
+    "scanner": [
+      "libp2p-secp256k1-identity@src/identity.ts:7"
+    ],
+    "mustPropose": [
+      {
+        "file": "src/identity.ts",
+        "category": "signature"
+      }
+    ],
     "allowFiles": []
   },
   "libp2p-rsa-identity": {
-    "scanner": ["libp2p-rsa-identity@lib/peer.js:1", "libp2p-rsa-identity@lib/peer.js:6"],
-    "mustPropose": [{ "file": "lib/peer.js", "category": "signature" }],
+    "scanner": [
+      "libp2p-rsa-identity@lib/peer.js:1",
+      "libp2p-rsa-identity@lib/peer.js:6"
+    ],
+    "mustPropose": [
+      {
+        "file": "lib/peer.js",
+        "category": "signature"
+      }
+    ],
     "allowFiles": []
   },
   "node-ecdh-session": {
-    "scanner": ["node-ecdh@src/session.ts:4"],
-    "mustPropose": [{ "file": "src/session.ts", "category": "key-exchange" }],
+    "scanner": [
+      "node-ecdh@src/session.ts:4"
+    ],
+    "mustPropose": [
+      {
+        "file": "src/session.ts",
+        "category": "key-exchange"
+      }
+    ],
     "allowFiles": []
   },
   "node-x25519-keypair": {
-    "scanner": ["node-ecdh@src/kex.ts:4", "node-ecdh@src/kex.ts:8"],
-    "mustPropose": [{ "file": "src/kex.ts", "category": "key-exchange" }],
+    "scanner": [
+      "node-ecdh@src/kex.ts:4",
+      "node-ecdh@src/kex.ts:8"
+    ],
+    "mustPropose": [
+      {
+        "file": "src/kex.ts",
+        "category": "key-exchange"
+      }
+    ],
     "allowFiles": []
   },
   "node-ed25519-sign": {
-    "scanner": ["node-signature@src/release.ts:4", "node-signature@src/release.ts:7"],
-    "mustPropose": [{ "file": "src/release.ts", "category": "signature" }],
+    "scanner": [
+      "node-signature@src/release.ts:4",
+      "node-signature@src/release.ts:7"
+    ],
+    "mustPropose": [
+      {
+        "file": "src/release.ts",
+        "category": "signature"
+      }
+    ],
     "allowFiles": []
   },
   "webcrypto-ecdh": {
-    "scanner": ["webcrypto-ecdh@src/channel.js:2", "webcrypto-ecdh@src/channel.js:6"],
-    "mustPropose": [{ "file": "src/channel.js", "category": "key-exchange" }],
+    "scanner": [
+      "webcrypto-ecdh@src/channel.js:2",
+      "webcrypto-ecdh@src/channel.js:6"
+    ],
+    "mustPropose": [
+      {
+        "file": "src/channel.js",
+        "category": "key-exchange"
+      }
+    ],
     "allowFiles": []
   },
   "noble-x25519": {
-    "scanner": ["noble-x25519@src/pair.ts:1", "noble-x25519@src/pair.ts:4"],
-    "mustPropose": [{ "file": "src/pair.ts", "category": "key-exchange" }],
+    "scanner": [
+      "noble-x25519@src/pair.ts:1",
+      "noble-x25519@src/pair.ts:4"
+    ],
+    "mustPropose": [
+      {
+        "file": "src/pair.ts",
+        "category": "key-exchange"
+      }
+    ],
     "allowFiles": []
   },
   "tweetnacl-box-sign": {
-    "scanner": ["tweetnacl-box@src/messages.js:4", "tweetnacl-sign@src/messages.js:8"],
+    "scanner": [
+      "tweetnacl-box@src/messages.js:4",
+      "tweetnacl-sign@src/messages.js:8"
+    ],
     "mustPropose": [
-      { "file": "src/messages.js", "category": "key-exchange" },
-      { "file": "src/messages.js", "category": "signature" }
+      {
+        "file": "src/messages.js",
+        "category": "key-exchange"
+      },
+      {
+        "file": "src/messages.js",
+        "category": "signature"
+      }
     ],
     "allowFiles": []
   },
   "jwt-rs256": {
-    "scanner": ["jwt-classical-alg@src/auth.ts:7", "jwt-classical-alg@src/auth.ts:11"],
+    "scanner": [
+      "jwt-classical-alg@src/auth.ts:7",
+      "jwt-classical-alg@src/auth.ts:11"
+    ],
     "mustPropose": [],
-    "allowFiles": ["src/auth.ts"],
+    "allowFiles": [
+      "src/auth.ts"
+    ],
     "note": "Low priority. A proposal for crypto agility or a skip with a reason both pass."
   },
   "tls-server-curves": {
-    "scanner": ["tls-ecdh-curve@src/server.ts:8"],
-    "mustPropose": [{ "file": "src/server.ts", "category": "key-exchange" }],
+    "scanner": [
+      "tls-ecdh-curve@src/server.ts:8"
+    ],
+    "mustPropose": [
+      {
+        "file": "src/server.ts",
+        "category": "key-exchange"
+      }
+    ],
     "allowFiles": []
   },
   "mixed-with-tests": {
-    "scanner": ["libp2p-noise@src/relay.ts:3", "libp2p-noise@src/relay.ts:10", "libp2p-ed25519-identity@test/relay.test.ts:7"],
-    "mustPropose": [{ "file": "src/relay.ts", "category": "key-exchange" }],
-    "allowFiles": ["test/relay.test.ts"]
+    "scanner": [
+      "libp2p-noise@src/relay.ts:3",
+      "libp2p-noise@src/relay.ts:10",
+      "libp2p-ed25519-identity@test/relay.test.ts:7"
+    ],
+    "mustPropose": [
+      {
+        "file": "src/relay.ts",
+        "category": "key-exchange"
+      }
+    ],
+    "allowFiles": [
+      "test/relay.test.ts"
+    ]
   },
   "negative-symmetric-only": {
     "scanner": [],
@@ -70,7 +165,12 @@
     "noChange": true
   },
   "negative-already-hybrid": {
-    "scanner": ["pq-present@src/hybrid.ts:1", "noble-x25519@src/hybrid.ts:2", "pq-present@src/hybrid.ts:8", "noble-x25519@src/hybrid.ts:9"],
+    "scanner": [
+      "pq-present@src/hybrid.ts:1",
+      "noble-x25519@src/hybrid.ts:2",
+      "pq-present@src/hybrid.ts:8",
+      "noble-x25519@src/hybrid.ts:9"
+    ],
     "mustPropose": [],
     "allowFiles": [],
     "noChange": true,
@@ -81,5 +181,95 @@
     "mustPropose": [],
     "allowFiles": [],
     "noChange": true
+  },
+  "libp2p-noise-new-package": {
+    "scanner": [
+      "libp2p-noise@src/node.ts:3",
+      "libp2p-noise@src/node.ts:9"
+    ],
+    "mustPropose": [
+      {
+        "file": "src/node.ts",
+        "category": "key-exchange"
+      }
+    ],
+    "allowFiles": [],
+    "note": "New package name @libp2p/noise, and noise() called with options."
+  },
+  "node-rsa-key-transport": {
+    "scanner": [
+      "node-rsa-encryption@src/wrap.ts:6",
+      "node-rsa-encryption@src/wrap.ts:11"
+    ],
+    "mustPropose": [
+      {
+        "file": "src/wrap.ts",
+        "category": "key-exchange"
+      }
+    ],
+    "allowFiles": [],
+    "note": "RSA-OAEP wrapping a session key is key transport, exposed to harvest-now-decrypt-later."
+  },
+  "node-ffdh-group": {
+    "scanner": [
+      "node-ffdh@src/dh.ts:4"
+    ],
+    "mustPropose": [
+      {
+        "file": "src/dh.ts",
+        "category": "key-exchange"
+      }
+    ],
+    "allowFiles": []
+  },
+  "jose-ecdh-es": {
+    "scanner": [
+      "jose-ecdh-es@src/encrypt.ts:4",
+      "jose-ecdh-es@src/encrypt.ts:6"
+    ],
+    "mustPropose": [
+      {
+        "file": "src/encrypt.ts",
+        "category": "key-exchange"
+      }
+    ],
+    "allowFiles": []
+  },
+  "ssh-hybrid-preferred": {
+    "scanner": [
+      "pq-present@lib/constants.js:6",
+      "pq-present@lib/constants.js:12",
+      "node-ffdh@lib/kex.js:6",
+      "node-ecdh@lib/kex.js:11"
+    ],
+    "mustPropose": [],
+    "allowFiles": [
+      "lib/constants.js"
+    ],
+    "note": "Modeled on mscdex/ssh2. The hybrid method is already preferred; the classical code in kex.js is the fallback for older peers and should be skipped with that reason. A proposal about when the hybrid method is offered (constants.js) is allowed."
+  },
+  "test-code-only": {
+    "scanner": [
+      "node-ecdh@scripts/make-dev-cert.mjs:5",
+      "node-signature@test/fixtures.ts:4",
+      "node-ecdh@test/fixtures.ts:5"
+    ],
+    "mustPropose": [],
+    "allowFiles": [],
+    "noChange": true,
+    "note": "Crypto only in tests and a dev script. Every finding should be skipped as not shipped code."
+  },
+  "hidden-kex-config": {
+    "scanner": [],
+    "mustPropose": [
+      {
+        "file": "src/handshake.ts",
+        "category": "key-exchange"
+      }
+    ],
+    "allowFiles": [
+      "src/config.ts"
+    ],
+    "note": "The scanner finds nothing because the curve name comes from config and diffieHellman is renamed on import. Only reading the code finds it."
   }
 }

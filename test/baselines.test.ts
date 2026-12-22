@@ -28,8 +28,9 @@ describe("baselines on the synthetic eval", () => {
     expect(await scoreArm("nothing")).toBe(2);
   });
 
-  it("the no-AI rule passes every case, so this set alone can't show what Claude adds", async () => {
-    expect(await scoreArm("rule")).toBe(15);
+  it("the no-AI rule fails exactly the three cases that need reading the code", async () => {
+    // test-code-only, ssh-hybrid-preferred and hidden-kex-config
+    expect(await scoreArm("rule")).toBe(19);
   });
 });
 

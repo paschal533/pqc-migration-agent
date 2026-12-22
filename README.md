@@ -126,14 +126,21 @@ recording of a real model run. Use `npm run demo -- --live` for that.
 
 ## Eval
 
-`eval/cases` holds 15 small sample repos and `eval/expected.json` says what a
+`eval/cases` holds 22 small sample repos and `eval/expected.json` says what a
 good answer looks like for each one.
 
-- 11 repos with real classical crypto (libp2p Noise and identities, ECDH,
-  X25519, Ed25519 signing, WebCrypto, noble, tweetnacl, JWT, TLS)
+- 15 repos with real classical crypto (libp2p Noise under the old and new
+  package names, libp2p identities, ECDH, X25519, finite-field DH, RSA key
+  transport, Ed25519 signing, WebCrypto, noble, tweetnacl, JWT, JWE ECDH-ES,
+  TLS)
 - 1 mixed repo where the crypto in the test file can be left alone
-- 3 repos where the right answer is no change (symmetric crypto only, code
-  that is already hybrid, and crypto that only appears in comments)
+- 4 repos where the right answer is no change (symmetric crypto only, code
+  that is already hybrid, crypto only in comments, crypto only in tests and a
+  dev script)
+- 2 repos that need judgment. One is modeled on mscdex/ssh2, where a hybrid
+  key exchange is already preferred and the classical code is the fallback
+  for older peers. In the other the scanner finds nothing, because the curve
+  name comes from config, so only reading the code finds the key exchange.
 
 A case passes when every required proposal is there with the right category
 and names a post-quantum primitive, no proposal touches a file that needs no
@@ -146,14 +153,14 @@ same grader.
 
 | Arm | Passed |
 |---|---|
-| Scanner exact | 15 of 15 |
-| Do nothing | 2 of 15 |
-| No-AI rule (template proposal per hit, skip files with PQ code) | 15 of 15 |
+| Scanner exact | 22 of 22 |
+| Do nothing | 2 of 22 |
+| No-AI rule (template proposal per hit, skip files with PQ code) | 19 of 22 |
 | Agent | Not run live yet |
 
-The rule baseline passing everything is the honest headline. These 15 cases
-check that the plumbing works. They are too easy to show what Claude adds, so
-a harder eval on real repositories is the next step.
+The rule baseline passing 19 is the honest headline. Most of these cases
+check that the plumbing works, and only the three judgment cases are out of
+the rule's reach. A harder eval on real repositories is the next step.
 
 ```bash
 npx tsx eval/run-eval.ts                                   # scanner and baselines, free

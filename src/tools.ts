@@ -17,6 +17,7 @@ export const TOPICS = [
   "libp2p-noise",
   "libp2p-identity",
   "node-key-exchange",
+  "key-transport",
   "node-signatures",
   "jwt",
   "tls",

@@ -12,7 +12,7 @@ claude: Three candidates in one file. Reading it, and the notes for Noise and pe
 -> read_file {"path":"src/node.ts","start_line":1,"end_line":0}
 <- read_file:    1 | import { createLibp2p } from 'libp2p' |    2 | import { tcp } from '@libp2p/tcp' |    3 | import { noise } from '@chainsafe/libp2p-noise'
 -> pqc_reference {"topic":"libp2p-noise"}
-<- pqc_reference: - js-libp2p's usual encrypter is `noise()` from `@chainsafe/libp2p-noise`, which |   runs `Noise_XX_25519_ChaChaPoly_SHA256`. The X25519 exchange is exposed to 
+<- pqc_reference: - js-libp2p's usual encrypter is `noise()` from `@libp2p/noise`, which runs |   `Noise_XX_25519_ChaChaPoly_SHA256`. The package used to be |   `@chainsafe/libp2
 -> pqc_reference {"topic":"libp2p-identity"}
 <- pqc_reference: - A libp2p peer ID is derived from the peer's public key. Ed25519 keys are small |   enough to inline in an identity multihash. An ML-DSA-65 public key (1952 B)
 
