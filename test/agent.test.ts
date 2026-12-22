@@ -42,13 +42,15 @@ describe("runAgent", () => {
     expect(result.turns).toBe(3);
     expect(result.summary).toBe("Found one ECDH handshake and proposed a hybrid change.");
     expect(result.proposals).toHaveLength(1);
-    expect(result.usage).toEqual({ inputTokens: 300, outputTokens: 150, cacheReadTokens: 30 });
+    expect(result.usage).toEqual({ inputTokens: 300, outputTokens: 150, cacheReadTokens: 30, cacheWriteTokens: 0 });
+    expect(result.messages).toHaveLength(6);
 
     // Request settings.
     expect(requests[0]).toMatchObject({
       model: "claude-opus-5-5",
       system: SYSTEM_PROMPT,
       output_config: { effort: "high" },
+      cache_control: { type: "ephemeral" },
       betas: ["server-side-fallback-2026-07-01"],
       fallbacks: "default",
     });
@@ -70,7 +72,7 @@ describe("runAgent", () => {
     const results = second[2].content as { type: string; tool_use_id: string; is_error: boolean; content: string }[];
     expect(results.map((r) => r.tool_use_id)).toEqual(["t1", "t2"]);
     expect(results.every((r) => r.type === "tool_result" && !r.is_error)).toBe(true);
-    expect(results[0].content).toContain("src/session.ts:4");
+    expect(results[0].content).toContain("src/session.ts:4 node-ecdh");
 
     expect(events.filter((e) => e.type === "tool_call").map((e) => (e as { name: string }).name)).toEqual([
       "scan_crypto",
@@ -106,6 +108,31 @@ describe("runAgent", () => {
     const result = await runAgent({ createMessage: create, repoPath: repo, maxTurns: 2 });
     expect(result.status).toBe("max_turns");
     expect(result.turns).toBe(2);
+  });
+
+  it("keeps what it collected when the API fails", async () => {
+    let calls = 0;
+    const create = async () => {
+      calls++;
+      if (calls === 1) return message([toolUse("t1", "propose_change", proposal)], "tool_use");
+      throw new Error("529 overloaded");
+    };
+    const result = await runAgent({ createMessage: create, repoPath: repo });
+    expect(result.status).toBe("api_error");
+    expect(result.error).toBe("529 overloaded");
+    expect(result.proposals).toHaveLength(1);
+  });
+
+  it("stops when shouldStop says the budget is spent", async () => {
+    const loop = () => message([toolUse(`t${Math.random()}`, "list_files", { subdir: "." })], "tool_use");
+    const { create, requests } = fakeClient([loop(), loop(), loop()]);
+    const result = await runAgent({
+      createMessage: create,
+      repoPath: repo,
+      shouldStop: (usage) => usage.outputTokens >= 100,
+    });
+    expect(result.status).toBe("budget");
+    expect(requests).toHaveLength(2);
   });
 
   it("passes model and effort through", async () => {

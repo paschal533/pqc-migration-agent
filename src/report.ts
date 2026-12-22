@@ -1,14 +1,17 @@
 // Turn what the agent collected into a markdown report a person can review.
 
 import type { AgentResult } from "./agent.js";
+import { unhandled } from "./coverage.js";
+import { estimateCost, formatDollars } from "./pricing.js";
 import type { Finding } from "./scanner.js";
 
-export function renderReport(repoName: string, result: AgentResult, findings: Finding[]): string {
+export function renderReport(repoName: string, result: AgentResult, findings: Finding[], model = ""): string {
   const out: string[] = [];
   out.push(`# PQC migration report for ${repoName}`, "");
 
   if (result.status !== "done") {
-    out.push(`> The agent stopped early (${result.status}). This report may be incomplete.`, "");
+    const why = result.error ? `: ${result.error}` : "";
+    out.push(`> The agent stopped early (${result.status}${why}). This report may be incomplete.`, "");
   }
 
   out.push("## Summary", "", result.summary || "(no summary)", "");
@@ -42,20 +45,17 @@ export function renderReport(repoName: string, result: AgentResult, findings: Fi
     out.push("");
   }
 
-  const handled = new Set([
-    ...result.proposals.map((p) => p.file),
-    ...result.skipped.map((s) => s.file),
-  ]);
-  const untouched = classical.filter((f) => !handled.has(f.file));
-  if (untouched.length) {
+  const missed = unhandled(findings, result);
+  if (missed.length) {
     out.push("## Scanner candidates the agent did not address", "");
-    for (const f of untouched) out.push(`- ${f.file}:${f.line} ${f.primitive}`);
+    for (const f of missed) out.push(`- ${f.file}:${f.line} ${f.primitive}`);
     out.push("");
   }
 
   out.push(
     "---",
-    `Turns: ${result.turns}. Tokens: ${result.usage.inputTokens} in, ${result.usage.outputTokens} out, ${result.usage.cacheReadTokens} read from cache.`,
+    `Turns: ${result.turns}. Time: ${(result.durationMs / 1000).toFixed(1)} s. Tokens: ${result.usage.inputTokens} in, ${result.usage.outputTokens} out, ${result.usage.cacheReadTokens} read from cache, ${result.usage.cacheWriteTokens} written to cache.` +
+      (model ? ` Estimated cost: ${formatDollars(estimateCost(model, result.usage))}.` : ""),
   );
   return out.join("\n") + "\n";
 }

@@ -1,15 +1,16 @@
-#!/usr/bin/env node
 // Command line entry point.
 //
 //   pqc-agent <repo>                 run the agent and print a markdown report
 //   pqc-agent <repo> --scan-only     run only the deterministic scanner (no API calls)
 //   pqc-agent <repo> --out report.md write the report to a file
 //   pqc-agent <repo> --verbose       print each tool call as it happens
+//   pqc-agent <repo> --max-dollars 2 stop once the estimated cost passes $2 (default $5)
 
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { DEFAULT_MODEL, runAgent, type AgentEvent, type Effort } from "./agent.js";
+import { estimateCost } from "./pricing.js";
 import { renderReport } from "./report.js";
 import { scanRepo } from "./scanner.js";
 
@@ -20,10 +21,11 @@ interface Args {
   out?: string;
   model: string;
   effort: Effort;
+  maxDollars: number;
 }
 
 export function parseArgs(argv: string[]): Args {
-  const args: Args = { repo: "", scanOnly: false, verbose: false, model: DEFAULT_MODEL, effort: "high" };
+  const args: Args = { repo: "", scanOnly: false, verbose: false, model: DEFAULT_MODEL, effort: "high", maxDollars: 5 };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--scan-only") args.scanOnly = true;
@@ -31,10 +33,14 @@ export function parseArgs(argv: string[]): Args {
     else if (a === "--out") args.out = argv[++i];
     else if (a === "--model") args.model = argv[++i];
     else if (a === "--effort") args.effort = argv[++i] as Effort;
+    else if (a === "--max-dollars") args.maxDollars = Number(argv[++i]);
     else if (!a.startsWith("-") && !args.repo) args.repo = a;
     else throw new Error(`Unknown argument: ${a}`);
   }
-  if (!args.repo) throw new Error("Usage: pqc-agent <repo> [--scan-only] [--out file] [--verbose] [--model id] [--effort level]");
+  if (!Number.isFinite(args.maxDollars) || args.maxDollars <= 0) throw new Error("--max-dollars needs a positive number");
+  if (!args.repo) {
+    throw new Error("Usage: pqc-agent <repo> [--scan-only] [--out file] [--verbose] [--model id] [--effort level] [--max-dollars n]");
+  }
   return args;
 }
 
@@ -63,8 +69,9 @@ function shorten(input: Record<string, unknown>): Record<string, unknown> {
   return out;
 }
 
-async function main(): Promise<void> {
-  const args = parseArgs(process.argv.slice(2));
+/** Run the command line. src/bin.ts calls this; importing this file runs nothing. */
+export async function main(argv: string[]): Promise<void> {
+  const args = parseArgs(argv);
   const repo = path.resolve(args.repo);
   const findings = await scanRepo(repo);
 
@@ -81,6 +88,7 @@ async function main(): Promise<void> {
     repoPath: repo,
     model: args.model,
     effort: args.effort,
+    shouldStop: (usage) => (estimateCost(args.model, usage) ?? 0) >= args.maxDollars,
     onEvent: (event) => {
       if (!args.verbose) return;
       const line = formatEvent(event);
@@ -88,7 +96,7 @@ async function main(): Promise<void> {
     },
   });
 
-  const report = renderReport(path.basename(repo), result, findings);
+  const report = renderReport(path.basename(repo), result, findings, args.model);
   if (args.out) {
     await fs.writeFile(args.out, report);
     console.error(`Report written to ${args.out}`);
@@ -96,13 +104,4 @@ async function main(): Promise<void> {
     console.log(report);
   }
   if (result.status !== "done") process.exitCode = 1;
-}
-
-const isMain = process.argv[1] && path.resolve(process.argv[1]).replace(/\.ts$/, ".js") ===
-  new URL(import.meta.url).pathname.replace(/\.ts$/, ".js");
-if (isMain) {
-  main().catch((err) => {
-    console.error(err instanceof Error ? err.message : err);
-    process.exit(1);
-  });
 }

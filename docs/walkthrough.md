@@ -1,11 +1,17 @@
 # Walkthrough of one run
 
-This follows `npm run agent -- some/repo` from start to finish, file by file.
+This follows `npx tsx src/bin.ts some/repo` from start to finish, file by file.
 
-1. **`src/cli.ts`** reads the arguments, runs the scanner once for the report,
+1. **`src/bin.ts`** just calls `main` in `src/cli.ts`. The first version
+   decided whether to run by comparing file paths, and on Windows that check
+   never matched, so the CLI quietly did nothing. Splitting the start-up into
+   its own file removes the check.
+
+   **`src/cli.ts`** reads the arguments, runs the scanner once for the report,
    creates the Anthropic client and calls `runAgent`. The client is passed in as
    a single function, `createMessage`, which is what makes the agent testable
-   with a fake.
+   with a fake. It also passes `shouldStop`, which ends the run once the
+   estimated cost from `src/pricing.ts` passes `--max-dollars`.
 
 2. **`src/agent.ts`** starts a conversation with one user message ("review this
    repository") and a system prompt that states the goal and the rules. Then it
@@ -20,11 +26,18 @@ This follows `npm run agent -- some/repo` from start to finish, file by file.
    - For `tool_use`, every tool call in that reply runs, and all the results go
      back in one user message. A tool that fails (bad path, bad input) returns
      an error result instead of crashing, so Claude can try again.
+   - If the API call itself fails after the SDK's own retries, the loop
+     returns `api_error` with everything collected so far and the transcript,
+     instead of throwing it all away.
+   - Each request sets `cache_control`, so the part of the conversation that
+     was already sent is read from the cache on the next turn.
 
 3. **`src/tools.ts`** runs the tools. Every path goes through `resolveInside`,
    which refuses anything outside the repo, first as written and then after
-   following symlinks. `propose_change` and `skip_finding` only push into an
-   in-memory list.
+   following symlinks. `read_file` also refuses files that may hold secrets.
+   `propose_change` checks the proposal against the real file (the lines
+   exist, and the `current_code` lines are really in that range) before it
+   records anything. `skip_finding` records a reason. Neither writes to disk.
 
 4. **`src/scanner.ts`** and **`src/rules.ts`** are the non-AI part. Each rule is
    one regex with a category (key exchange or signature), a priority and the
@@ -35,8 +48,10 @@ This follows `npm run agent -- some/repo` from start to finish, file by file.
    `pqc_reference`. It is split by `## topic` headings.
 
 6. **`src/report.ts`** turns the proposals and skips into markdown, key exchange
-   first, and lists any scanner candidate the agent never dealt with, so gaps
-   are visible.
+   first, and lists every scanner finding the agent never dealt with, using
+   `src/coverage.ts`. That check is per finding: a proposal covers a finding
+   only if its line range includes it, so one proposal can't hide the other
+   findings in the same file.
 
 ## How the tests work without an API key
 
@@ -49,7 +64,21 @@ an error result".
 
 ## How the eval works
 
-`eval/run-eval.ts` runs the scanner on all 15 sample repos and compares against
-`eval/expected.json`. With `--live` it also runs the real agent on each repo
-and scores the proposals with `src/score.ts`. The three no-change repos check
-that the agent can say "nothing to do" rather than proposing changes everywhere.
+`eval/run-eval.ts` first does the free part. It runs the scanner on all 15
+sample repos and compares against `eval/expected.json`, then scores two
+baselines with no AI in them (`src/baselines.ts`): doing nothing, and a rule
+that writes a template proposal for every scanner hit. Both go through the
+same grader as the agent (`src/score.ts`).
+
+With `--live` it then runs the real agent on each repo. After each case it
+scores the result, works out the cost, prints one line and saves a JSON file
+with everything, transcript included. So a crash on case 14 still leaves 13
+saved cases, and `--resume` picks up from there. A case cut short by an API
+error or by the spending limit isn't saved, so a resume runs it again rather
+than counting it as a fail.
+
+The grader passes a case only when the required proposals are there and name
+a post-quantum primitive, nothing is proposed for files that need no change,
+and every scanner finding was either proposed for or skipped. The rule
+baseline still passes all 15, which shows these cases are too easy to measure
+what Claude adds. That is why a real-repo eval comes next.

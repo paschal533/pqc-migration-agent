@@ -5,7 +5,7 @@ The tool calls, their results and the report below are real. Use --live for a re
 --- turn 1 ---
 claude: I'll start with a scan of the whole repo.
 -> scan_crypto {"subdir":"."}
-<- scan_crypto: [ |   { |     "rule": "libp2p-noise",
+<- scan_crypto: Scanned 1 file(s), 3 finding(s). | src/node.ts:3 libp2p-noise [high key-exchange, notes: libp2p-noise] import { noise } from '@chainsafe/libp2p-noise' | src/nod
 
 --- turn 2 ---
 claude: Three candidates in one file. Reading it, and the notes for Noise and peer identity.
@@ -68,5 +68,5 @@ Migration notes: The hybrid encrypter is not released for js-libp2p yet, so the 
 - src/node.ts:8. Ed25519 peer identity. ML-DSA identities are not in released js-libp2p, and forging needs a quantum computer at the time of attack, so this waits until after the Noise change.
 
 ---
-Turns: 4. Tokens: 0 in, 0 out, 0 read from cache.
+Turns: 4. Time: 0.0 s. Tokens: 0 in, 0 out, 0 read from cache, 0 written to cache.
 

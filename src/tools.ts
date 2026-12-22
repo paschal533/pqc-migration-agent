@@ -7,7 +7,7 @@ import { promises as fs, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type Anthropic from "@anthropic-ai/sdk";
-import { listSourceFiles, scanRepo, MAX_FILE_BYTES } from "./scanner.js";
+import { listSourceFiles, scanRepoDetailed, MAX_FILE_BYTES } from "./scanner.js";
 
 type Tool = Anthropic.Beta.Messages.BetaTool;
 
@@ -48,6 +48,14 @@ export interface Collected {
 }
 
 const READ_LIMIT_LINES = 400;
+const LIST_LIMIT = 300;
+const SCAN_LIMIT = 150;
+
+/**
+ * Files the agent may never read, even inside the repo. Their contents would
+ * be sent to the API, and nothing in a crypto review needs a real secret.
+ */
+const SECRET_FILE = /(^|\/)(\.env(\..*)?|\.npmrc|id_rsa|id_ed25519|.*\.(pem|key|p12|pfx|jks|keystore))$/i;
 
 export const TOOL_DEFINITIONS: Tool[] = [
   {
@@ -67,7 +75,7 @@ export const TOOL_DEFINITIONS: Tool[] = [
   {
     name: "read_file",
     description:
-      `Read a source file with line numbers. Returns at most ${READ_LIMIT_LINES} lines per call. Use end_line 0 to read to the end (still capped).`,
+      `Read a text file in the repo with line numbers. Returns at most ${READ_LIMIT_LINES} lines per call. Use end_line 0 to read to the end (still capped). Secret files such as .env or *.pem are refused.`,
     strict: true,
     input_schema: {
       type: "object",
@@ -83,7 +91,7 @@ export const TOOL_DEFINITIONS: Tool[] = [
   {
     name: "scan_crypto",
     description:
-      "Run the deterministic scanner for classical public-key crypto (key exchange and signatures) and for post-quantum code that is already there. Findings are candidates only. Read the code to confirm each one.",
+      `Run the deterministic scanner for classical public-key crypto (key exchange and signatures) and for post-quantum code that is already there. Returns one line per finding, at most ${SCAN_LIMIT}; scan a sub-folder to see more. Findings are candidates only. Read the code to confirm each one.`,
     strict: true,
     input_schema: {
       type: "object",
@@ -111,7 +119,7 @@ export const TOOL_DEFINITIONS: Tool[] = [
   {
     name: "propose_change",
     description:
-      "Record one proposed post-quantum change for one location. Call it once per real finding you want to change. It does not edit any file.",
+      "Record one proposed post-quantum change for one location. Call it once per real finding you want to change. current_code must be copied from the file between line_start and line_end (lines may be left out with a line that is just ...). It does not edit any file.",
     strict: true,
     input_schema: {
       type: "object",
@@ -233,14 +241,23 @@ export async function runTool(
   switch (name) {
     case "list_files": {
       const dir = await resolveInside(ctx.root, asString(input, "subdir"));
-      const files = await listSourceFiles(dir, 300);
-      const prefix = path.relative(await fs.realpath(ctx.root), dir);
-      const shown = files.map((f) => (prefix ? `${prefix.split(path.sep).join("/")}/${f}` : f));
-      return shown.length ? shown.join("\n") : "(no JS/TS source files found)";
+      const { files, truncated } = await listSourceFiles(dir);
+      const prefix = toPosix(path.relative(await fs.realpath(ctx.root), dir));
+      const shown = files.slice(0, LIST_LIMIT).map((f) => (prefix ? `${prefix}/${f}` : f));
+      if (!shown.length) return "(no JS/TS source files found)";
+      const more = files.length - shown.length;
+      const notes = [
+        more > 0 ? `(${more} more files not shown. List a sub-folder to see them.)` : "",
+        truncated ? "(The walk stopped at its file limit, so even the count above is incomplete.)" : "",
+      ].filter(Boolean);
+      return [...shown, ...notes].join("\n");
     }
 
     case "read_file": {
-      const file = await resolveInside(ctx.root, asString(input, "path"));
+      const relative = asString(input, "path");
+      const file = await resolveInside(ctx.root, relative);
+      const fromRoot = toPosix(path.relative(await fs.realpath(ctx.root), file));
+      if (SECRET_FILE.test(fromRoot)) throw new ToolError("That file may hold secrets, so it is not read");
       const stat = await fs.stat(file);
       if (!stat.isFile()) throw new ToolError("That path is a folder, not a file");
       if (stat.size > MAX_FILE_BYTES) throw new ToolError("File is too large to read");
@@ -258,22 +275,21 @@ export async function runTool(
     }
 
     case "scan_crypto": {
-      await resolveInside(ctx.root, asString(input, "subdir"));
-      const findings = await scanRepo(ctx.root, asString(input, "subdir"));
-      if (findings.length === 0) return "No classical public-key crypto found.";
-      return JSON.stringify(
-        findings.map((f) => ({
-          rule: f.ruleId,
-          primitive: f.primitive,
-          category: f.category,
-          priority: f.priority,
-          topic: f.topic,
-          location: `${f.file}:${f.line}`,
-          snippet: f.snippet,
-        })),
-        null,
-        2,
-      );
+      const subdir = asString(input, "subdir");
+      await resolveInside(ctx.root, subdir);
+      const scan = await scanRepoDetailed(ctx.root, subdir);
+      const notes: string[] = [`Scanned ${scan.filesScanned} file(s), ${scan.findings.length} finding(s).`];
+      if (scan.truncated) notes.push("The file limit was reached, so some files were not scanned. Scan sub-folders.");
+      if (scan.skippedLarge.length) notes.push(`Skipped as too large: ${scan.skippedLarge.join(", ")}`);
+      if (scan.findings.length > SCAN_LIMIT) {
+        notes.push(`Showing the first ${SCAN_LIMIT}. Scan a sub-folder to see the rest.`);
+      }
+      // One short line per finding. Indented JSON costs several times the
+      // tokens and gets resent on every later turn.
+      const lines = scan.findings
+        .slice(0, SCAN_LIMIT)
+        .map((f) => `${f.file}:${f.line} ${f.ruleId} [${f.priority} ${f.category}, notes: ${f.topic}] ${f.snippet}`);
+      return [...notes, ...lines].join("\n");
     }
 
     case "pqc_reference": {
@@ -295,9 +311,11 @@ export async function runTool(
         migration_notes: asString(input, "migration_notes"),
         confidence: asEnum(input, "confidence", ["low", "medium", "high"] as const),
       };
-      // Check the file really exists inside the repo, so a report never
-      // points at an invented path.
-      await resolveInside(ctx.root, proposal.file);
+      // Check the proposal against the real file, so a report never points at
+      // an invented path, a line that doesn't exist, or code that isn't there.
+      const full = await resolveInside(ctx.root, proposal.file);
+      const lines = (await fs.readFile(full, "utf8")).split(/\r?\n/);
+      checkProposalAgainstFile(proposal, lines);
       ctx.collected.proposals.push(proposal);
       return `Recorded proposal ${ctx.collected.proposals.length} for ${proposal.file}:${proposal.line_start}.`;
     }
@@ -315,4 +333,31 @@ export async function runTool(
     default:
       throw new ToolError(`Unknown tool: ${name}`);
   }
+}
+
+/**
+ * The line range must exist, and every line of current_code (apart from "..."
+ * placeholders) must appear in that range, ignoring indentation.
+ */
+export function checkProposalAgainstFile(p: Proposal, lines: string[]): void {
+  if (p.line_start < 1 || p.line_end < p.line_start || p.line_end > lines.length) {
+    throw new ToolError(`Lines ${p.line_start}-${p.line_end} are not in ${p.file}, which has ${lines.length} lines`);
+  }
+  if (!p.proposed_code.trim()) throw new ToolError("proposed_code is empty");
+  const range = lines.slice(p.line_start - 1, p.line_end).map((l) => l.trim());
+  const wanted = p.current_code
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l && l !== "..." && l !== "// ...");
+  const missing = wanted.filter((l) => !range.some((r) => r.includes(l)));
+  if (wanted.length === 0) throw new ToolError("current_code is empty");
+  if (missing.length) {
+    throw new ToolError(
+      `current_code does not match ${p.file}:${p.line_start}-${p.line_end}. Not found there: ${missing[0]}. Read the file again and copy the code exactly.`,
+    );
+  }
+}
+
+function toPosix(p: string): string {
+  return p.split(path.sep).join("/");
 }

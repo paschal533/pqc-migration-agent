@@ -30,6 +30,11 @@ export interface AgentOptions {
   effort?: Effort;
   maxTurns?: number;
   onEvent?: (event: AgentEvent) => void;
+  /**
+   * Checked after every turn. Return true to stop, for example when a spending
+   * limit is reached. The run then ends with status "budget".
+   */
+  shouldStop?: (usage: Usage) => boolean;
 }
 
 export type AgentEvent =
@@ -39,13 +44,25 @@ export type AgentEvent =
   | { type: "tool_result"; name: string; isError: boolean; output: string }
   | { type: "fallback"; from: string; to: string };
 
-export type StopStatus = "done" | "max_turns" | "max_tokens" | "refusal" | "error";
+export type StopStatus = "done" | "max_turns" | "max_tokens" | "refusal" | "error" | "api_error" | "budget";
+
+export interface Usage {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+}
 
 export interface AgentResult extends Collected {
   status: StopStatus;
   summary: string;
   turns: number;
-  usage: { inputTokens: number; outputTokens: number; cacheReadTokens: number };
+  usage: Usage;
+  durationMs: number;
+  /** Set when the API call itself failed (after the SDK's own retries). */
+  error?: string;
+  /** The whole conversation, so a run can be saved and read back later. */
+  messages: MessageParam[];
 }
 
 export const DEFAULT_MODEL = "claude-opus-5-5";
@@ -93,10 +110,12 @@ export async function runAgent(options: AgentOptions): Promise<AgentResult> {
     effort = "high",
     maxTurns = 30,
     onEvent = () => {},
+    shouldStop = () => false,
   } = options;
 
   const collected: Collected = { proposals: [], skipped: [] };
-  const usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 };
+  const usage: Usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+  const started = Date.now();
   const messages: MessageParam[] = [
     {
       role: "user",
@@ -113,24 +132,46 @@ export async function runAgent(options: AgentOptions): Promise<AgentResult> {
     turn++;
     onEvent({ type: "turn", turn });
 
-    const response = await createMessage({
-      model,
-      max_tokens: 16000,
-      system: SYSTEM_PROMPT,
-      tools: TOOL_DEFINITIONS,
-      messages,
-      // Thinking is adaptive by default on this model. Effort is the dial for
-      // how hard it thinks; the model's own default is "medium".
-      output_config: { effort },
-      // If a safety classifier declines, the API retries on a fallback model
-      // inside the same call instead of failing the run.
-      betas: [FALLBACK_BETA],
-      fallbacks: "default",
-    });
+    let response: Message;
+    try {
+      response = await createMessage({
+        model,
+        max_tokens: 16000,
+        system: SYSTEM_PROMPT,
+        tools: TOOL_DEFINITIONS,
+        messages,
+        // Cache the conversation so far. Each turn resends everything before it,
+        // so later turns read most of their input from the cache at a tenth of
+        // the price.
+        cache_control: { type: "ephemeral" },
+        // Thinking is adaptive by default on this model. Effort is the dial for
+        // how hard it thinks; the model's own default is "medium".
+        output_config: { effort },
+        // If a safety classifier declines, the API retries on a fallback model
+        // inside the same call instead of failing the run.
+        betas: [FALLBACK_BETA],
+        fallbacks: "default",
+      });
+    } catch (err) {
+      // The SDK already retried. Stop here, but keep everything collected so
+      // far so the caller can save a partial result instead of losing it.
+      const error = err instanceof Error ? err.message : String(err);
+      return {
+        ...collected,
+        status: "api_error",
+        summary: "",
+        turns: turn,
+        usage,
+        durationMs: Date.now() - started,
+        messages,
+        error,
+      };
+    }
 
     usage.inputTokens += response.usage.input_tokens;
     usage.outputTokens += response.usage.output_tokens;
     usage.cacheReadTokens += response.usage.cache_read_input_tokens ?? 0;
+    usage.cacheWriteTokens += response.usage.cache_creation_input_tokens ?? 0;
 
     const content = contentForEcho(response.content);
     for (const block of content) {
@@ -141,6 +182,12 @@ export async function runAgent(options: AgentOptions): Promise<AgentResult> {
     // Always append the assistant turn exactly as returned (minus the blocks
     // the fallback rules say to drop). Thinking blocks must go back unchanged.
     messages.push({ role: "assistant", content });
+
+    if (response.stop_reason === "tool_use" && shouldStop(usage)) {
+      status = "budget";
+      summary = "Stopped at the spending limit.";
+      break;
+    }
 
     if (response.stop_reason === "end_turn" || response.stop_reason === "stop_sequence") {
       summary = textOf(content);
@@ -188,7 +235,7 @@ export async function runAgent(options: AgentOptions): Promise<AgentResult> {
     messages.push({ role: "user", content: results });
   }
 
-  return { ...collected, status, summary, turns: turn, usage };
+  return { ...collected, status, summary, turns: turn, usage, durationMs: Date.now() - started, messages };
 }
 
 function textOf(content: ContentBlock[]): string {

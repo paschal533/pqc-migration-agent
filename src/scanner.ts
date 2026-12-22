@@ -28,27 +28,40 @@ export const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "build", "cove
 /** Files bigger than this are skipped. Generated bundles are noise, not source. */
 export const MAX_FILE_BYTES = 200_000;
 
+/** Default cap on how many files one scan or listing walks. */
+export const MAX_FILES = 10_000;
+
+export interface FileListing {
+  files: string[];
+  /** True when the walk stopped at the limit, so some files were not listed. */
+  truncated: boolean;
+}
+
 /** List source files under root, relative paths, sorted so output is stable. */
-export async function listSourceFiles(root: string, limit = 2000): Promise<string[]> {
-  const out: string[] = [];
+export async function listSourceFiles(root: string, limit = MAX_FILES): Promise<FileListing> {
+  const files: string[] = [];
+  let truncated = false;
 
   async function walk(dir: string): Promise<void> {
-    if (out.length >= limit) return;
     const entries = await fs.readdir(dir, { withFileTypes: true });
     entries.sort((a, b) => a.name.localeCompare(b.name));
     for (const entry of entries) {
-      if (out.length >= limit) return;
+      if (truncated) return;
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) {
         if (!SKIP_DIRS.has(entry.name)) await walk(full);
       } else if (entry.isFile() && SOURCE_EXTENSIONS.has(path.extname(entry.name))) {
-        out.push(toPosix(path.relative(root, full)));
+        if (files.length >= limit) {
+          truncated = true;
+          return;
+        }
+        files.push(toPosix(path.relative(root, full)));
       }
     }
   }
 
   await walk(root);
-  return out;
+  return { files, truncated };
 }
 
 /**
@@ -128,22 +141,40 @@ export function scanText(file: string, text: string, rules: Rule[] = RULES): Fin
   return findings;
 }
 
-/** Scan a whole repo, or a sub-folder of it. */
-export async function scanRepo(root: string, subdir = "."): Promise<Finding[]> {
+export interface ScanResult {
+  findings: Finding[];
+  filesScanned: number;
+  /** Files skipped because they are bigger than MAX_FILE_BYTES. */
+  skippedLarge: string[];
+  /** True when the file limit was reached. */
+  truncated: boolean;
+}
+
+/** Scan a whole repo, or a sub-folder of it, and say what was left out. */
+export async function scanRepoDetailed(root: string, subdir = "."): Promise<ScanResult> {
   const base = path.resolve(root, subdir);
-  const files = await listSourceFiles(base);
+  const { files, truncated } = await listSourceFiles(base);
   const findings: Finding[] = [];
+  const skippedLarge: string[] = [];
 
   for (const rel of files) {
     const full = path.join(base, rel);
-    const stat = await fs.stat(full);
-    if (stat.size > MAX_FILE_BYTES) continue;
-    const text = await fs.readFile(full, "utf8");
     const fileFromRoot = toPosix(path.relative(root, full));
+    const stat = await fs.stat(full);
+    if (stat.size > MAX_FILE_BYTES) {
+      skippedLarge.push(fileFromRoot);
+      continue;
+    }
+    const text = await fs.readFile(full, "utf8");
     findings.push(...scanText(fileFromRoot, text));
   }
 
-  return findings;
+  return { findings, filesScanned: files.length - skippedLarge.length, skippedLarge, truncated };
+}
+
+/** Just the findings, for callers that don't need the rest. */
+export async function scanRepo(root: string, subdir = "."): Promise<Finding[]> {
+  return (await scanRepoDetailed(root, subdir)).findings;
 }
 
 function toPosix(p: string): string {

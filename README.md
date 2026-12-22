@@ -50,8 +50,9 @@ visible. Claude has six tools.
   baseline.
 - **Read-only by design.** No tool writes to disk or runs a shell. Every path
   is checked so the model cannot read outside the repo, including through
-  symlinks. `propose_change` refuses files that don't exist, so a report never
-  points at an invented path.
+  symlinks, and files that may hold secrets (`.env`, `*.pem`, `*.key`) are
+  refused. `propose_change` refuses files, lines or code that aren't really
+  there, so a report never points at something invented.
 - **Notes as the source of truth.** The system prompt tells Claude not to name
   packages, APIs or protocol ids that the notes don't give, and to say "check"
   where the notes do. This matters in PQC, where a lot of the work (hybrid
@@ -60,6 +61,9 @@ visible. Claude has six tools.
 - **Strict tool schemas.** Every tool uses `strict: true` with closed schemas,
   so tool inputs always match. The tools still validate their input, so they
   are safe to call from anywhere.
+- **Small tool results.** `scan_crypto` returns one short line per finding,
+  capped at 150, and says when files were skipped or a limit was hit. Every
+  tool result is resent on each later turn, so size matters.
 - **One user message for all tool results.** When Claude asks for several
   tools at once, all results go back together. Splitting them teaches the
   model to stop batching.
@@ -71,7 +75,8 @@ visible. Claude has six tools.
   effort `high` (the model's default is `medium`). It turns on server-side
   refusal fallback, so if a safety classifier declines, the API retries on a
   fallback model inside the same call. `src/agent.ts` handles the extra
-  `fallback` block the docs describe.
+  `fallback` block the docs describe. Every request caches the conversation
+  so far, so later turns read most of their input from the cache.
 
 ## Quick start
 
@@ -79,20 +84,30 @@ Needs Node 20 or later.
 
 ```bash
 npm install
-npm test                       # 53 offline tests, no API key needed
-npm run scan -- path/to/repo   # scanner only, free
-npm run demo                   # offline replay of the agent on a libp2p sample repo
+npm test                                   # offline tests, no API key needed
+npx tsx src/bin.ts path/to/repo --scan-only  # scanner only, free
+npm run demo                               # offline replay of the agent on a libp2p sample repo
 ```
 
-For a live run, sign in once with `ant auth login` or set `ANTHROPIC_API_KEY`,
-then:
+For a live run you need an API key from the Claude Console (or sign in once
+with `ant auth login`). Then:
 
 ```bash
-npm run agent -- path/to/repo --verbose --out report.md
-npm run demo -- --live
+npx tsx src/bin.ts path/to/repo --verbose --out report.md --max-dollars 2
 ```
 
-Options are `--model <id>`, `--effort low|medium|high|xhigh|max` and `--out <file>`.
+Options are `--model <id>`, `--effort low|medium|high|xhigh|max`, `--out <file>`
+and `--max-dollars <n>` (default $5). The run stops once its estimated cost
+passes the limit.
+
+On Windows PowerShell, call `npx tsx` directly as above rather than
+`npm run ... -- args`, because PowerShell can drop the `--` and npm then
+swallows the options.
+
+```powershell
+$env:ANTHROPIC_API_KEY = "<your key>"   # this window only
+npx tsx src/bin.ts C:\path\to\repo --verbose --out report.md --max-dollars 2
+```
 
 ## Demo
 
@@ -112,19 +127,43 @@ good answer looks like for each one.
 - 3 repos where the right answer is no change (symmetric crypto only, code
   that is already hybrid, and crypto that only appears in comments)
 
-A case passes when every required proposal is there with the right category,
-no proposal touches a file that needs no change, and the run finishes cleanly.
+A case passes when every required proposal is there with the right category
+and names a post-quantum primitive, no proposal touches a file that needs no
+change, every scanner finding was either proposed for or skipped with a
+reason, and the run finishes cleanly. `propose_change` also refuses code that
+isn't really in the file.
+
+The eval always scores two baselines with no AI next to the agent, using the
+same grader.
+
+| Arm | Passed |
+|---|---|
+| Scanner exact | 15 of 15 |
+| Do nothing | 2 of 15 |
+| No-AI rule (template proposal per hit, skip files with PQ code) | 15 of 15 |
+| Agent | Not run live yet |
+
+The rule baseline passing everything is the honest headline. These 15 cases
+check that the plumbing works. They are too easy to show what Claude adds, so
+a harder eval on real repositories is the next step.
 
 ```bash
-npm run eval                     # scanner only, free
-npm run eval -- --live           # also runs the agent on all 15 cases (uses your key)
-npm run eval -- --live --case node-ecdh-session
+npx tsx eval/run-eval.ts                                   # scanner and baselines, free
+npx tsx eval/run-eval.ts --live --case node-ecdh-session --max-dollars 1
+npx tsx eval/run-eval.ts --live --max-dollars 10
+npx tsx eval/run-eval.ts --live --resume eval/results/<run folder>
 ```
 
-| | Result |
-|---|---|
-| Scanner | 15 of 15 cases exact |
-| Agent | Not run live yet |
+Live runs save each case to `eval/results/<run>/<case>.trial<N>.json` the
+moment it finishes, with the score, cost, time and the full transcript, and
+write `summary.md` at the end. A case that hits an API error or the spending
+limit is not saved, and `--resume` runs it again while keeping everything
+that finished. The limit counts what the whole run has spent so far, resumed
+cases included. `--trials N` runs each case N times.
+
+## AI help
+
+<!-- PASCHAL: one plain line, in your own words, on what Claude built and what you decided, designed and checked. -->
 
 ## Limits
 
@@ -140,12 +179,16 @@ npm run eval -- --live --case node-ecdh-session
 
 ```
 src/
+  bin.ts          starts the CLI (kept apart so importing cli.ts runs nothing)
   agent.ts        the loop, system prompt and fallback handling
   tools.ts        tool schemas and the code that runs them
   scanner.ts      regex scanner with comment stripping
   rules.ts        the scanner's rule table
   report.ts       markdown report
   score.ts        eval scoring
+  baselines.ts    the two no-AI baselines
+  coverage.ts     which findings a run dealt with
+  pricing.ts      cost estimate per run
   cli.ts          command line entry point
   knowledge/pqc-notes.md
 test/             vitest tests with a fake Messages API

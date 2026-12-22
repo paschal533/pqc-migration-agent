@@ -16,6 +16,9 @@ beforeAll(() => {
   mkdirSync(path.join(root, "node_modules", "dep"), { recursive: true });
   writeFileSync(path.join(root, "src", "a.ts"), "line one\nconst e = crypto.createECDH('prime256v1')\nline three\n");
   writeFileSync(path.join(root, "node_modules", "dep", "index.js"), "noise()");
+  writeFileSync(path.join(root, ".env"), "ANTHROPIC_API_KEY=not-a-real-key");
+  mkdirSync(path.join(root, "certs"));
+  writeFileSync(path.join(root, "certs", "server.pem"), "-----BEGIN PRIVATE KEY-----");
   symlinkSync(path.join(outside, "secret.txt"), path.join(root, "src", "link.ts"));
 });
 
@@ -52,9 +55,17 @@ describe("read-only tools", () => {
     expect(out).toBe("   2 | const e = crypto.createECDH('prime256v1')\n(2 more lines)");
   });
 
-  it("scans and returns findings as JSON", async () => {
-    const out = JSON.parse(await run("scan_crypto", { subdir: "." }));
-    expect(out).toEqual([expect.objectContaining({ rule: "node-ecdh", location: "src/a.ts:2" })]);
+  it("scans and returns one short line per finding", async () => {
+    const out = await run("scan_crypto", { subdir: "." });
+    expect(out.split("\n")).toEqual([
+      "Scanned 1 file(s), 1 finding(s).",
+      "src/a.ts:2 node-ecdh [high key-exchange, notes: node-key-exchange] const e = crypto.createECDH('prime256v1')",
+    ]);
+  });
+
+  it("refuses to read files that may hold secrets", async () => {
+    await expect(run("read_file", { path: ".env", start_line: 1, end_line: 0 })).rejects.toThrow(/secrets/);
+    await expect(run("read_file", { path: "certs/server.pem", start_line: 1, end_line: 0 })).rejects.toThrow(/secrets/);
   });
 
   it("has a notes section for every topic the tool offers", () => {
@@ -91,6 +102,28 @@ describe("recording tools", () => {
     await run("propose_change", proposal, collected);
     expect(collected.proposals).toHaveLength(1);
     expect(collected.proposals[0].file).toBe("src/a.ts");
+  });
+
+  it("refuses a proposal whose current_code is not in the file", async () => {
+    const collected = fresh();
+    await expect(
+      run("propose_change", { ...proposal, current_code: "crypto.createECDH('secp256k1')" }, collected),
+    ).rejects.toThrow(/does not match/);
+    expect(collected.proposals).toHaveLength(0);
+  });
+
+  it("refuses a proposal for lines that don't exist", async () => {
+    await expect(run("propose_change", { ...proposal, line_start: 50, line_end: 51 })).rejects.toThrow(/not in src\/a.ts/);
+  });
+
+  it("accepts ... in current_code for skipped lines", async () => {
+    const collected = fresh();
+    await run(
+      "propose_change",
+      { ...proposal, line_start: 1, line_end: 3, current_code: "line one\n...\nline three" },
+      collected,
+    );
+    expect(collected.proposals).toHaveLength(1);
   });
 
   it("refuses a proposal for a file that does not exist", async () => {

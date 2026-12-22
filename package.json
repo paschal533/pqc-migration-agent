@@ -5,14 +5,14 @@
   "type": "module",
   "license": "MIT",
   "bin": {
-    "pqc-agent": "dist/cli.js"
+    "pqc-agent": "dist/bin.js"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json && node -e \"require('fs').cpSync('src/knowledge','dist/knowledge',{recursive:true})\"",
     "typecheck": "tsc -p tsconfig.check.json",
     "test": "vitest run",
-    "agent": "tsx src/cli.ts",
-    "scan": "tsx src/cli.ts --scan-only",
+    "agent": "tsx src/bin.ts",
+    "scan": "tsx src/bin.ts --scan-only",
     "eval": "tsx eval/run-eval.ts",
     "demo": "tsx demo/demo.ts"
   },
