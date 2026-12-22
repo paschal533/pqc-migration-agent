@@ -188,12 +188,54 @@ cases included. `--trials N` runs each case N times. `eval/results/` is
 git-ignored so transcripts don't get pushed by accident. To publish a run,
 add its folder with `git add -f`.
 
+## Patches that prove themselves
+
+The eval above checks what the agent says. Fix mode checks whether its patch
+works. The agent gets a scratch copy of the repo and an extra tool,
+`write_file`, to apply its change there (the original is never touched).
+Then the patched code is run for real, in its own Node process.
+
+| Check | Passes only if |
+|---|---|
+| libp2p Noise | two patched nodes negotiate the hybrid `/noise-mlkem768-hfs/0.2.0`, and a node that only speaks classical `/noise` can still connect to a patched one |
+| TLS | a client offering only `X25519MLKEM768` connects, and a client offering only `X25519` still connects |
+
+Both checks fail the unpatched sample code, which the eval confirms before
+every fix-mode run. They also fail the two easy wrong answers: hybrid only
+(old peers are locked out) and hybrid listed after classical (peers never
+pick it). `test/verify.test.ts` covers each of those.
+
+The hybrid Noise encrypter isn't released yet. The check uses the code from
+[js-libp2p PR 3762](https://github.com/libp2p/js-libp2p/pull/3762) pinned at
+commit `49c4029`, which `verify/fetch-pr3762.mjs` downloads into
+`verify/vendor` (git-ignored, MIT or Apache-2.0). Inside the check it is
+installed as `noise-hfs-pr3762`, and the agent is told that.
+
+Set it up once, then run:
+
+```bash
+cd verify
+node fetch-pr3762.mjs
+npm install
+cd ..
+npx tsx eval/run-eval.ts --fix                                    # unpatched cases must fail, free
+npx tsx --env-file=.env eval/run-eval.ts --live --fix --max-dollars 2
+```
+
+The patched code is written by a model, so it runs in a separate process
+with a 60 second timeout, inside `verify/work`, with every `ANTHROPIC_*`
+variable removed from its environment. It can still open local sockets,
+which the handshakes need, so run fix mode on your own machine or a
+throwaway one, not on a server with secrets on it.
+
 ## AI help
 
 <!-- PASCHAL: one plain line, in your own words, on what Claude built and what you decided, designed and checked. -->
 
 ## Limits
 
+- Fix mode checks two cases so far, one libp2p Noise and one TLS. The other
+  migrations are still judged only on what the agent says.
 - JS and TS only. The scanner matches text, so crypto hidden behind dynamic
   imports or wrappers can be missed. The agent can still find it by reading
   files, but nothing forces it to.
@@ -216,10 +258,14 @@ src/
   baselines.ts    the two no-AI baselines
   coverage.ts     which findings a run dealt with
   pricing.ts      cost estimate per run
+  preflight.ts    free API key check before paid runs
+  verify.ts       fix mode: scratch copies and running the real checks
   cli.ts          command line entry point
   knowledge/pqc-notes.md
 test/             vitest tests with a fake Messages API
 eval/             sample repos, expectations and the eval runner
+eval/real/        real-repo sites for hand labelling
+verify/           the real handshake checks, a throwaway test certificate, and the script that fetches PR 3762
 demo/             offline replay and live demo
 ```
 

@@ -167,6 +167,26 @@ export const TOOL_DEFINITIONS: Tool[] = [
   },
 ];
 
+/**
+ * Fix mode adds one tool. It writes whole files, and only to files that
+ * already exist in the scratch copy, never the original repo.
+ */
+export const WRITE_FILE_TOOL: Tool = {
+  name: "write_file",
+  description:
+    "Fix mode only. Replace the whole content of an existing file in the scratch copy with your patched version. The original repo is never touched. After writing, read the file back if you want to check it.",
+  strict: true,
+  input_schema: {
+    type: "object",
+    properties: {
+      path: { type: "string", description: "File path relative to the repo root. The file must already exist." },
+      content: { type: "string", description: "The full new content of the file." },
+    },
+    required: ["path", "content"],
+    additionalProperties: false,
+  },
+};
+
 /** Thrown for bad tool input. The loop turns it into an is_error tool result. */
 export class ToolError extends Error {}
 
@@ -234,11 +254,18 @@ function asEnum<T extends string>(input: Record<string, unknown>, key: string, a
  * Inputs are checked here too, even with strict schemas, so the tools are safe
  * to call from tests or any other client.
  */
-export async function runTool(
-  name: string,
-  input: Record<string, unknown>,
-  ctx: { root: string; collected: Collected },
-): Promise<string> {
+export interface ToolContext {
+  /** The folder the tools read from (in fix mode, the scratch copy). */
+  root: string;
+  collected: Collected;
+  /**
+   * Fix mode only: the untouched original. Proposals are checked against it,
+   * because the scratch copy has already been edited by then.
+   */
+  originalRoot?: string;
+}
+
+export async function runTool(name: string, input: Record<string, unknown>, ctx: ToolContext): Promise<string> {
   switch (name) {
     case "list_files": {
       const dir = await resolveInside(ctx.root, asString(input, "subdir"));
@@ -314,7 +341,7 @@ export async function runTool(
       };
       // Check the proposal against the real file, so a report never points at
       // an invented path, a line that doesn't exist, or code that isn't there.
-      const full = await resolveInside(ctx.root, proposal.file);
+      const full = await resolveInside(ctx.originalRoot ?? ctx.root, proposal.file);
       const lines = (await fs.readFile(full, "utf8")).split(/\r?\n/);
       checkProposalAgainstFile(proposal, lines);
       ctx.collected.proposals.push(proposal);
@@ -329,6 +356,19 @@ export async function runTool(
       };
       ctx.collected.skipped.push(skipped);
       return `Recorded that ${skipped.file}:${skipped.line} needs no change.`;
+    }
+
+    case "write_file": {
+      // Only offered in fix mode, where ctx.root is a scratch copy.
+      if (!ctx.originalRoot) throw new ToolError("write_file is only available in fix mode");
+      const relative = asString(input, "path");
+      const file = await resolveInside(ctx.root, relative);
+      const fromRoot = toPosix(path.relative(await fs.realpath(ctx.root), file));
+      if (SECRET_FILE.test(fromRoot)) throw new ToolError("That file may hold secrets, so it is not written");
+      const content = asString(input, "content");
+      if (Buffer.byteLength(content) > MAX_FILE_BYTES) throw new ToolError("Content is too large");
+      await fs.writeFile(file, content);
+      return `Wrote ${fromRoot} (${content.split("\n").length} lines) in the scratch copy.`;
     }
 
     default:

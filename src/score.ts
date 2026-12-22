@@ -3,6 +3,7 @@
 import { unhandled } from "./coverage.js";
 import type { Finding } from "./scanner.js";
 import type { Collected } from "./tools.js";
+import type { VerifySpec } from "./verify.js";
 
 export interface CaseExpectation {
   /** Scanner findings as "ruleId@file:line". */
@@ -13,6 +14,8 @@ export interface CaseExpectation {
   allowFiles: string[];
   /** True when the right answer is no proposals at all. */
   noChange?: boolean;
+  /** When set, fix mode runs the patched code and checks it with a real handshake. */
+  verify?: VerifySpec;
   note?: string;
 }
 

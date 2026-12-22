@@ -1,8 +1,8 @@
-import { mkdtempSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { TOPICS, TOOL_DEFINITIONS, ToolError, loadNotes, runTool, type Collected } from "../src/tools.js";
+import { TOPICS, TOOL_DEFINITIONS, ToolError, WRITE_FILE_TOOL, loadNotes, runTool, type Collected } from "../src/tools.js";
 
 let root: string;
 let outside: string;
@@ -145,9 +145,49 @@ describe("recording tools", () => {
   });
 });
 
+describe("write_file (fix mode)", () => {
+  it("is refused outside fix mode", async () => {
+    await expect(run("write_file", { path: "src/a.ts", content: "x" })).rejects.toThrow(/only available in fix mode/);
+  });
+
+  it("writes an existing file in the scratch copy and checks proposals against the original", async () => {
+    const scratch = mkdtempSync(path.join(os.tmpdir(), "pqc-scratch-"));
+    mkdirSync(path.join(scratch, "src"));
+    writeFileSync(path.join(scratch, "src", "a.ts"), "line one\nconst e = crypto.createECDH('prime256v1')\nline three\n");
+    const collected = fresh();
+    const ctx = { root: scratch, collected, originalRoot: root };
+    await runTool("write_file", { path: "src/a.ts", content: "patched\n" }, ctx);
+    expect(readFileSync(path.join(scratch, "src", "a.ts"), "utf8")).toBe("patched\n");
+    // The scratch file changed, but current_code still matches the original.
+    await runTool(
+      "propose_change",
+      {
+        file: "src/a.ts",
+        line_start: 2,
+        line_end: 2,
+        category: "key-exchange",
+        current_code: "const e = crypto.createECDH('prime256v1')",
+        proposed_code: "ml_kem768",
+        explanation: "x",
+        migration_notes: "x",
+        confidence: "low",
+      },
+      ctx,
+    );
+    expect(collected.proposals).toHaveLength(1);
+  });
+
+  it("won't create new files, write outside the copy, or write secret files", async () => {
+    const ctx = { root, collected: fresh(), originalRoot: outside };
+    await expect(runTool("write_file", { path: "src/new.ts", content: "x" }, ctx)).rejects.toThrow(/No such file/);
+    await expect(runTool("write_file", { path: "../secret.txt", content: "x" }, ctx)).rejects.toThrow(/outside the repo/);
+    await expect(runTool("write_file", { path: ".env", content: "x" }, ctx)).rejects.toThrow(/secrets/);
+  });
+});
+
 describe("tool definitions", () => {
   it("are strict and closed so the model's inputs always match the schema", () => {
-    for (const tool of TOOL_DEFINITIONS) {
+    for (const tool of [...TOOL_DEFINITIONS, WRITE_FILE_TOOL]) {
       expect(tool.strict, tool.name).toBe(true);
       expect(tool.input_schema.additionalProperties, tool.name).toBe(false);
       expect(tool.input_schema.required, tool.name).toEqual(Object.keys(tool.input_schema.properties ?? {}));

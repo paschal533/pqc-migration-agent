@@ -5,7 +5,7 @@
 // It is written by hand on purpose, so every step is visible.
 
 import type Anthropic from "@anthropic-ai/sdk";
-import { TOOL_DEFINITIONS, ToolError, runTool, type Collected } from "./tools.js";
+import { TOOL_DEFINITIONS, ToolError, WRITE_FILE_TOOL, runTool, type Collected } from "./tools.js";
 
 type Message = Anthropic.Beta.Messages.BetaMessage;
 type MessageParam = Anthropic.Beta.Messages.BetaMessageParam;
@@ -35,6 +35,12 @@ export interface AgentOptions {
    * limit is reached. The run then ends with status "budget".
    */
   shouldStop?: (usage: Usage) => boolean;
+  /**
+   * Fix mode. repoPath is then a scratch copy that the agent may edit with
+   * write_file, and originalRoot is the untouched repo. environmentNote tells
+   * the agent what is installed where the patch will be checked.
+   */
+  fix?: { originalRoot: string; environmentNote: string };
 }
 
 export type AgentEvent =
@@ -82,6 +88,12 @@ How to work:
 
 When you are done, reply with a summary of at most five sentences: what you found, what you proposed, and the most important thing for the team to check. Do not repeat the proposals in full; they are reported separately.`;
 
+export const FIX_MODE_PROMPT = `Fix mode: you are working on a scratch copy of the repository, and your patch will be run for real afterwards.
+- For each change you propose, also apply it with write_file, writing the whole patched file. Keep the rest of the file as it was.
+- Keep classical fallbacks so peers or clients that don't support the hybrid option can still connect.
+- Only import packages that are already used in the file or that the environment note below names.
+- Still call propose_change for each change, with current_code copied from the original file, so the change is reported.`;
+
 const FALLBACK_BETA = "server-side-fallback-2026-07-01";
 
 /**
@@ -111,7 +123,10 @@ export async function runAgent(options: AgentOptions): Promise<AgentResult> {
     maxTurns = 30,
     onEvent = () => {},
     shouldStop = () => false,
+    fix,
   } = options;
+  const system = fix ? `${SYSTEM_PROMPT}\n\n${FIX_MODE_PROMPT}\n\nEnvironment note: ${fix.environmentNote}` : SYSTEM_PROMPT;
+  const tools = fix ? [...TOOL_DEFINITIONS, WRITE_FILE_TOOL] : TOOL_DEFINITIONS;
 
   const collected: Collected = { proposals: [], skipped: [] };
   const usage: Usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
@@ -137,8 +152,8 @@ export async function runAgent(options: AgentOptions): Promise<AgentResult> {
       response = await createMessage({
         model,
         max_tokens: 16000,
-        system: SYSTEM_PROMPT,
-        tools: TOOL_DEFINITIONS,
+        system,
+        tools,
         messages,
         // Cache the conversation so far. Each turn resends everything before it,
         // so later turns read most of their input from the cache at a tenth of
@@ -221,7 +236,7 @@ export async function runAgent(options: AgentOptions): Promise<AgentResult> {
       let output: string;
       let isError = false;
       try {
-        output = await runTool(call.name, input, { root: repoPath, collected });
+        output = await runTool(call.name, input, { root: repoPath, collected, originalRoot: fix?.originalRoot });
       } catch (err) {
         // A bad path or bad input goes back to the model as an error it can
         // recover from. Anything unexpected still stops the run.

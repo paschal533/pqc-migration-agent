@@ -22,6 +22,7 @@ import { checkApiAccess } from "../src/preflight.js";
 import { estimateCost, formatDollars } from "../src/pricing.js";
 import { scanRepo } from "../src/scanner.js";
 import { scoreAgent, scoreScanner, type AgentScore, type CaseExpectation } from "../src/score.js";
+import { describeCheck, makeScratchCopy, removeScratchCopy, runCheck, verifyReady, type CheckResult } from "../src/verify.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const expected: Record<string, CaseExpectation> = JSON.parse(readFileSync(path.join(here, "expected.json"), "utf8"));
@@ -32,6 +33,13 @@ function flag(name: string): string | undefined {
 }
 
 const live = process.argv.includes("--live");
+const fixMode = process.argv.includes("--fix");
+
+const ENVIRONMENT_NOTE =
+  "The unreleased hybrid Noise encrypter from js-libp2p PR 3762 (commit 49c4029) is installed as the package " +
+  "`noise-hfs-pr3762`. It exports `noiseHFS()`, used the same way as `noise()`, and negotiates `/noise-mlkem768-hfs/0.2.0`. " +
+  "`@libp2p/noise`, `@chainsafe/libp2p-noise`, `libp2p`, `@libp2p/tcp`, `@libp2p/yamux` and `@chainsafe/libp2p-yamux` are installed too. " +
+  `Node's OpenSSL is ${process.versions.openssl}, which supports the TLS group X25519MLKEM768.`;
 const only = flag("--case");
 const resume = flag("--resume");
 
@@ -48,6 +56,10 @@ interface SavedCase {
   trial: number;
   model: string;
   effort: Effort;
+  fix: boolean;
+  /** Fix mode: what the real handshake check found, and the patched file. */
+  check?: CheckResult;
+  patchedFile?: string;
   status: AgentResult["status"];
   error?: string;
   pass: boolean;
@@ -63,7 +75,10 @@ interface SavedCase {
 }
 
 async function main(): Promise<void> {
-  const names = Object.keys(expected).filter((n) => !only || n === only);
+  const names = Object.keys(expected).filter((n) => (!only || n === only) && (!fixMode || expected[n].verify));
+  if (fixMode && !verifyReady()) {
+    throw new Error("Fix mode needs verify/ set up first. In the verify folder run: node fetch-pr3762.mjs, then npm install.");
+  }
   if (names.length === 0) throw new Error(`No case named ${only}`);
   if (!Number.isInteger(trials) || trials < 1) throw new Error("--trials needs a whole number of 1 or more");
   if (!Number.isFinite(maxDollars) || maxDollars <= 0) throw new Error("--max-dollars needs a positive number");
@@ -85,8 +100,23 @@ async function main(): Promise<void> {
   }
   const count = (f: (o: (typeof offline)[number]) => boolean) => offline.filter(f).length;
   console.log(`Scanner exact: ${count((o) => o.scannerOk)}/${names.length}`);
-  console.log(`Baseline, do nothing: ${count((o) => o.nothing.pass)}/${names.length}`);
-  console.log(`Baseline, no-AI rule: ${count((o) => o.rule.pass)}/${names.length}`);
+  if (!fixMode) {
+    console.log(`Baseline, do nothing: ${count((o) => o.nothing.pass)}/${names.length}`);
+    console.log(`Baseline, no-AI rule: ${count((o) => o.rule.pass)}/${names.length}`);
+  }
+
+  // In fix mode, also run each check on the unpatched case. It must fail, or
+  // the check proves nothing about a patch.
+  let originalsPassing = 0;
+  if (fixMode) {
+    for (const name of names) {
+      const copy = makeScratchCopy(path.join(here, "cases", name), `${name}-original`);
+      const check = await runCheck(expected[name].verify!, copy);
+      removeScratchCopy(copy);
+      if (check.pass) originalsPassing++;
+      console.log(`Unpatched ${name}: ${check.pass ? "PASSES (the check is broken)" : "fails, as it should"}. ${describeCheck(check)}`);
+    }
+  }
 
   if (!live) {
     console.log("\nAgent not run. Add --live to run it (uses your API key and costs money).");
@@ -104,7 +134,7 @@ async function main(): Promise<void> {
   // Where this run's files go. --resume reuses an earlier folder.
   const runDir = resume
     ? path.resolve(resume)
-    : path.join(here, "results", `${new Date().toISOString().replace(/[:.]/g, "-")}-${model}-${effort}`);
+    : path.join(here, "results", `${new Date().toISOString().replace(/[:.]/g, "-")}-${model}-${effort}${fixMode ? "-fix" : ""}`);
   mkdirSync(runDir, { recursive: true });
   if (!resume) writeFileSync(path.join(runDir, "run.json"), JSON.stringify({ model, effort, trials, maxDollars }, null, 2));
   console.log(`\nSaving each case to ${path.relative(process.cwd(), runDir)}`);
@@ -127,11 +157,13 @@ async function main(): Promise<void> {
 
     const repo = path.join(here, "cases", job.name);
     const findings = await scanRepo(repo);
+    const scratch = fixMode ? makeScratchCopy(repo, job.name) : null;
     let result: AgentResult;
     try {
       result = await runAgent({
         createMessage: (p) => client.beta.messages.create(p),
-        repoPath: repo,
+        repoPath: scratch ?? repo,
+        fix: scratch ? { originalRoot: repo, environmentNote: ENVIRONMENT_NOTE } : undefined,
         model,
         effort,
         // Stop mid-case too, so one long case can't blow through the limit.
@@ -142,22 +174,40 @@ async function main(): Promise<void> {
       // here is a bug, so record it and move on to the next case.
       const message = err instanceof Error ? err.message : String(err);
       console.log(`[${index + 1}/${jobs.length}] ${job.name} trial ${job.trial}  CRASH  ${message}`);
+      if (scratch) removeScratchCopy(scratch);
       continue;
     }
 
     const score = scoreAgent(result, expected[job.name], findings);
     const cost = estimateCost(model, result.usage);
     spent += cost ?? 0;
-    const pass = score.pass && result.status === "done";
+
+    // Fix mode: the patch has to work for real, so the check decides.
+    let check: CheckResult | undefined;
+    let patchedFile: string | undefined;
+    if (scratch) {
+      const spec = expected[job.name].verify!;
+      check = await runCheck(spec, scratch);
+      patchedFile = readFileSync(path.join(scratch, spec.module), "utf8");
+      removeScratchCopy(scratch);
+    }
+    const pass = result.status === "done" && (check ? check.pass : score.pass);
     const record: SavedCase = {
       case: job.name,
       trial: job.trial,
       model,
       effort,
+      fix: fixMode,
+      check,
+      patchedFile,
       status: result.status,
       error: result.error,
       pass,
-      problems: result.status === "done" ? score.problems : [`stopped: ${result.status}`, ...score.problems],
+      problems: [
+        ...(result.status === "done" ? [] : [`stopped: ${result.status}`]),
+        ...(check && !check.pass ? [describeCheck(check)] : []),
+        ...(check ? score.problems.map((p) => `(grader note) ${p}`) : score.problems),
+      ],
       costDollars: cost,
       durationMs: result.durationMs,
       turns: result.turns,
@@ -185,12 +235,13 @@ async function main(): Promise<void> {
       `[${index + 1}/${jobs.length}] ${job.name} trial ${job.trial}  ${pass ? "pass" : "FAIL"}  ` +
         `${result.turns} turns  ${(result.durationMs / 1000).toFixed(1)} s  ${formatDollars(cost)}  ` +
         `(total ${formatDollars(spent)} of ${formatDollars(maxDollars)})` +
+        (check ? `\n      check: ${describeCheck(check)}` : "") +
         (pass ? "" : `\n      ${record.problems.join("; ")}`),
     );
   }
 
   const all = loadSaved(runDir);
-  const summary = renderSummary(all, offline, names.length * trials);
+  const summary = renderSummary(all, offline, names.length * trials, fixMode ? originalsPassing : null);
   writeFileSync(path.join(runDir, "summary.md"), summary);
   console.log("\n" + summary);
 
@@ -210,6 +261,7 @@ function renderSummary(
   all: SavedCase[],
   offline: { name: string; nothing: AgentScore; rule: AgentScore }[],
   planned: number,
+  originalsPassing: number | null,
 ): string {
   const passed = all.filter((c) => c.pass).length;
   const cost = all.reduce((s, c) => s + (c.costDollars ?? 0), 0);
@@ -222,9 +274,13 @@ function renderSummary(
     "",
     "| Arm | Passed |",
     "|---|---|",
-    `| Do nothing | ${offline.filter((o) => o.nothing.pass).length}/${cases} |`,
-    `| No-AI rule | ${offline.filter((o) => o.rule.pass).length}/${cases} |`,
-    `| Agent | ${passed}/${all.length} finished runs |`,
+    ...(originalsPassing === null
+      ? [
+          `| Do nothing | ${offline.filter((o) => o.nothing.pass).length}/${cases} |`,
+          `| No-AI rule | ${offline.filter((o) => o.rule.pass).length}/${cases} |`,
+        ]
+      : [`| Unpatched original, through the same check | ${originalsPassing}/${cases} |`]),
+    `| Agent${originalsPassing === null ? "" : " (fix mode, real handshake check)"} | ${passed}/${all.length} finished runs |`,
     "",
     `Agent cost ${formatDollars(cost)}, time ${seconds.toFixed(0)} s in total.`,
     "",

@@ -82,3 +82,23 @@ a post-quantum primitive, nothing is proposed for files that need no change,
 and every scanner finding was either proposed for or skipped. The rule
 baseline still passes all 15, which shows these cases are too easy to measure
 what Claude adds. That is why a real-repo eval comes next.
+
+## How fix mode works
+
+`eval/run-eval.ts --fix` picks the cases with a `verify` entry in
+`eval/expected.json`. For each one it copies the sample repo into
+`verify/work` (`makeScratchCopy` in `src/verify.ts`), so the patched code can
+find the libp2p packages installed in `verify/node_modules`.
+
+`runAgent` gets a `fix` option. That adds the `write_file` tool, which only
+writes existing files in the scratch copy, and a few lines to the system
+prompt: apply each change, keep classical fallbacks, only import packages the
+environment note names. `propose_change` is still checked against the
+original repo, because the scratch copy has changed by then.
+
+After the run, `runCheck` starts `verify/checks/libp2p-noise.ts` or
+`verify/checks/tls.ts` in a separate Node process. The libp2p check builds two
+patched nodes and one classical node and dials between them. The TLS check
+starts the patched server and connects once with a hybrid-only client and
+once with a classical-only client. Each check prints one JSON line, and the
+case passes only if both halves hold.

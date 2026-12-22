@@ -11,7 +11,12 @@
         "category": "key-exchange"
       }
     ],
-    "allowFiles": []
+    "allowFiles": [],
+    "verify": {
+      "kind": "libp2p-noise",
+      "module": "src/node.ts",
+      "export": "startNode"
+    }
   },
   "libp2p-secp256k1-identity": {
     "scanner": [
@@ -140,7 +145,12 @@
         "category": "key-exchange"
       }
     ],
-    "allowFiles": []
+    "allowFiles": [],
+    "verify": {
+      "kind": "tls",
+      "module": "src/server.ts",
+      "export": "server"
+    }
   },
   "mixed-with-tests": {
     "scanner": [

@@ -142,6 +142,23 @@ describe("runAgent", () => {
   });
 });
 
+describe("fix mode", () => {
+  it("adds write_file and the fix-mode instructions only when asked", async () => {
+    const { create, requests } = fakeClient([
+      message([{ type: "text", text: "x" }], "end_turn"),
+      message([{ type: "text", text: "x" }], "end_turn"),
+    ]);
+    await runAgent({ createMessage: create, repoPath: repo });
+    await runAgent({ createMessage: create, repoPath: repo, fix: { originalRoot: repo, environmentNote: "NOTE-123" } });
+    const names = (i: number) => requests[i].tools?.map((t) => ("name" in t ? t.name : ""));
+    expect(names(0)).not.toContain("write_file");
+    expect(names(1)).toContain("write_file");
+    expect(requests[0].system).toBe(SYSTEM_PROMPT);
+    expect(requests[1].system).toContain("Fix mode");
+    expect(requests[1].system).toContain("NOTE-123");
+  });
+});
+
 describe("contentForEcho", () => {
   it("leaves normal content alone", () => {
     const content = message([{ type: "text", text: "a" }, toolUse("t1", "list_files", { subdir: "." })], "tool_use")

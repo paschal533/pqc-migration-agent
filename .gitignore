@@ -3,3 +3,6 @@ dist/
 .env
 reports/
 eval/results/
+verify/node_modules/
+verify/vendor/
+verify/work/
