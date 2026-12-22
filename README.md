@@ -235,14 +235,25 @@ timeout. Node's permission model doesn't cover the network, so the code can
 still open sockets (the handshakes need that). Run fix mode on your own
 machine, not on a server.
 
-First live fix-mode run, December 22, 2026, with `claude-opus-5-5` at effort
-`high`, one trial, on Windows. On the libp2p Noise case the agent's own patch
-passed the real check: two patched nodes negotiated
-`/noise-mlkem768-hfs/0.2.0`, and a classical node still connected over
-`/noise` (5 turns, 46 seconds, $0.12). That is one case and one trial, so it
-shows the check works end to end, not how often the agent gets it right. The
-TLS case couldn't be checked on that run, because that Node had OpenSSL 3.0
-(see below).
+Live fix-mode runs on December 22, 2026, with `claude-opus-5-5` at effort
+`high`, on Windows:
+
+| Case | Runs passed | What the check saw |
+|---|---|---|
+| libp2p Noise | 2 of 2 | patched nodes negotiated `/noise-mlkem768-hfs/0.2.0`, a classical node still connected over `/noise` |
+| TLS | 1 of 1 | a hybrid-only client and a classical-only client both connected |
+
+Each run cost $0.05 to $0.12 and took 19 to 46 seconds. The unpatched
+originals failed the same checks for the right reason before each run. The
+first libp2p run was on a Node with OpenSSL 3.0, where the TLS check can't
+run, so TLS has one run, not two. This is two sample cases with one or two
+runs each, so it shows the checks work end to end with model-written
+patches, not how often the agent gets a patch right.
+
+`verify/certs` holds a throwaway self-signed certificate and its private
+key, committed on purpose so the TLS check can start the sample server. They
+were made only for this check, protect nothing, and must never be trusted or
+reused anywhere else.
 
 The TLS check needs OpenSSL 3.5 or later in Node (`node -p process.versions.openssl`).
 On an older build it reports that it can't check and skips the case rather
