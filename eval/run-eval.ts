@@ -1,7 +1,7 @@
 // Run the eval set.
 //
 //   npx tsx eval/run-eval.ts                      offline: scanner and the two no-AI baselines, free
-//   npx tsx eval/run-eval.ts --live --case node-ecdh-session --max-dollars 1
+//   npx tsx --env-file=.env eval/run-eval.ts --live --case node-ecdh-session --max-dollars 1
 //   npx tsx eval/run-eval.ts --live --max-dollars 10
 //   npx tsx eval/run-eval.ts --live --resume eval/results/<run folder>
 //
@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import Anthropic from "@anthropic-ai/sdk";
 import { runAgent, DEFAULT_MODEL, type AgentResult, type Effort } from "../src/agent.js";
 import { doNothing, ruleBaseline } from "../src/baselines.js";
+import { checkApiAccess } from "../src/preflight.js";
 import { estimateCost, formatDollars } from "../src/pricing.js";
 import { scanRepo } from "../src/scanner.js";
 import { scoreAgent, scoreScanner, type AgentScore, type CaseExpectation } from "../src/score.js";
@@ -97,6 +98,9 @@ async function main(): Promise<void> {
     throw new Error(`No prices known for ${model}, so the spending limit can't work. Add it to src/pricing.ts first.`);
   }
 
+  const client = new Anthropic();
+  await checkApiAccess(client, model);
+
   // Where this run's files go. --resume reuses an earlier folder.
   const runDir = resume
     ? path.resolve(resume)
@@ -110,7 +114,6 @@ async function main(): Promise<void> {
   let spent = saved.reduce((sum, c) => sum + (c.costDollars ?? 0), 0);
   if (saved.length) console.log(`Resuming: ${saved.length} finished case runs found, ${formatDollars(spent)} already spent.\n`);
 
-  const client = new Anthropic();
   const jobs = names.flatMap((name) => Array.from({ length: trials }, (_, i) => ({ name, trial: i + 1 })));
   let stoppedForBudget = false;
 

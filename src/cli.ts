@@ -10,6 +10,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { DEFAULT_MODEL, runAgent, type AgentEvent, type Effort } from "./agent.js";
+import { checkApiAccess } from "./preflight.js";
 import { estimateCost } from "./pricing.js";
 import { renderReport } from "./report.js";
 import { scanRepo } from "./scanner.js";
@@ -83,6 +84,7 @@ export async function main(argv: string[]): Promise<void> {
 
   // Credentials come from ANTHROPIC_API_KEY or an `ant auth login` profile.
   const client = new Anthropic();
+  await checkApiAccess(client, args.model);
   const result = await runAgent({
     createMessage: (params) => client.beta.messages.create(params),
     repoPath: repo,

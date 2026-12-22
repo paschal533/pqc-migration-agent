@@ -89,11 +89,20 @@ npx tsx src/bin.ts path/to/repo --scan-only  # scanner only, free
 npm run demo                               # offline replay of the agent on a libp2p sample repo
 ```
 
-For a live run you need an API key from the Claude Console (or sign in once
-with `ant auth login`). Then:
+For a live run you need an API key from the Claude Console. Put it in a
+`.env` file in the project folder (it is git-ignored, and the agent's
+`read_file` tool refuses `.env` files):
+
+```
+ANTHROPIC_API_KEY=<your key>
+```
+
+Then start commands with `npx tsx --env-file=.env`. Before any paid call, the
+CLI and the eval look the model up (free) and stop with a plain message if
+the key is missing, empty or refused.
 
 ```bash
-npx tsx src/bin.ts path/to/repo --verbose --out report.md --max-dollars 2
+npx tsx --env-file=.env src/bin.ts path/to/repo --verbose --out report.md --max-dollars 2
 ```
 
 Options are `--model <id>`, `--effort low|medium|high|xhigh|max`, `--out <file>`
@@ -105,8 +114,7 @@ On Windows PowerShell, call `npx tsx` directly as above rather than
 swallows the options.
 
 ```powershell
-$env:ANTHROPIC_API_KEY = "<your key>"   # this window only
-npx tsx src/bin.ts C:\path\to\repo --verbose --out report.md --max-dollars 2
+npx tsx --env-file=.env src/bin.ts C:\path\to\repo --verbose --out report.md --max-dollars 2
 ```
 
 ## Demo
@@ -149,9 +157,9 @@ a harder eval on real repositories is the next step.
 
 ```bash
 npx tsx eval/run-eval.ts                                   # scanner and baselines, free
-npx tsx eval/run-eval.ts --live --case node-ecdh-session --max-dollars 1
-npx tsx eval/run-eval.ts --live --max-dollars 10
-npx tsx eval/run-eval.ts --live --resume eval/results/<run folder>
+npx tsx --env-file=.env eval/run-eval.ts --live --case node-ecdh-session --max-dollars 1
+npx tsx --env-file=.env eval/run-eval.ts --live --max-dollars 10
+npx tsx --env-file=.env eval/run-eval.ts --live --resume eval/results/<run folder>
 ```
 
 Live runs save each case to `eval/results/<run>/<case>.trial<N>.json` the
@@ -159,7 +167,9 @@ moment it finishes, with the score, cost, time and the full transcript, and
 write `summary.md` at the end. A case that hits an API error or the spending
 limit is not saved, and `--resume` runs it again while keeping everything
 that finished. The limit counts what the whole run has spent so far, resumed
-cases included. `--trials N` runs each case N times.
+cases included. `--trials N` runs each case N times. `eval/results/` is
+git-ignored so transcripts don't get pushed by accident. To publish a run,
+add its folder with `git add -f`.
 
 ## AI help
 
