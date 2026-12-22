@@ -96,8 +96,12 @@ prompt: apply each change, keep classical fallbacks, only import packages the
 environment note names. `propose_change` is still checked against the
 original repo, because the scratch copy has changed by then.
 
-After the run, `runCheck` starts `verify/checks/libp2p-noise.ts` or
-`verify/checks/tls.ts` in a separate Node process. The libp2p check builds two
+After the run, `runCheck` bundles `verify/checks/libp2p-noise.ts` or
+`verify/checks/tls.ts` together with the patched file into one JavaScript
+file with esbuild (the check imports the patch as `@patched`). If the patch
+doesn't build, the case fails there. The bundle then runs in a separate Node
+process with `--permission --allow-fs-read=<scratch copy>`, so it can read
+nothing outside the copy and can't write files or start processes. The libp2p check builds two
 patched nodes and one classical node and dials between them. The TLS check
 starts the patched server and connects once with a hybrid-only client and
 once with a classical-only client. Each check prints one JSON line, and the

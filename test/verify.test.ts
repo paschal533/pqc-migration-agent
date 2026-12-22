@@ -5,7 +5,16 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { makeScratchCopy, removeScratchCopy, runCheck, verifyReady, type VerifySpec } from "../src/verify.js";
+import { makeScratchCopy, permissionFlag, removeScratchCopy, runCheck, verifyReady, type VerifySpec } from "../src/verify.js";
+
+describe("permissionFlag", () => {
+  it("picks the flag name each Node version understands", () => {
+    expect(permissionFlag("20.18.0")).toBe("--experimental-permission");
+    expect(permissionFlag("22.12.0")).toBe("--experimental-permission");
+    expect(permissionFlag("22.24.0")).toBe("--permission");
+    expect(permissionFlag("24.1.0")).toBe("--permission");
+  });
+});
 
 const cases = path.join(__dirname, "..", "eval", "cases");
 const noiseSpec: VerifySpec = { kind: "libp2p-noise", module: "src/node.ts", export: "startNode" };
@@ -69,6 +78,25 @@ describe.skipIf(!verifyReady())("real handshake checks", { timeout: 120_000 }, (
   it("passes the TLS server with the hybrid group listed first", async () => {
     const r = await check("tls-server-curves", tlsSpec, (s) => s.replace("'X25519:P-256'", "'X25519MLKEM768:X25519:P-256'"));
     expect(r.pass).toBe(true);
+  });
+
+  it("doesn't let patched code read files outside the scratch copy, such as .env", async () => {
+    const r = await check("tls-server-curves", tlsSpec, () =>
+      [
+        "import { readFileSync } from 'node:fs'",
+        "import { resolve } from 'node:path'",
+        "readFileSync(resolve(process.cwd(), '..', '..', '..', 'package.json'), 'utf8')",
+        "export const server = 1",
+      ].join("\n"),
+    );
+    expect(r.pass).toBe(false);
+    expect(JSON.stringify(r.details)).toMatch(/ERR_ACCESS_DENIED|Access to this API has been restricted/);
+  });
+
+  it("fails a patch that doesn't build, before running anything", async () => {
+    const r = await check("libp2p-noise-basic", noiseSpec, (s) => s.replace("import { noise }", "import { noise, notARealExport }").replace("import { tcp } from '@libp2p/tcp'", "import { tcp } from '@libp2p/not-installed'"));
+    expect(r.pass).toBe(false);
+    expect(r.details.error).toMatch(/doesn't build/);
   });
 
   it("reports a broken patch as a failure instead of crashing", async () => {

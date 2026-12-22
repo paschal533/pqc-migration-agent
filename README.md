@@ -222,11 +222,19 @@ npx tsx eval/run-eval.ts --fix                                    # unpatched ca
 npx tsx --env-file=.env eval/run-eval.ts --live --fix --max-dollars 2
 ```
 
-The patched code is written by a model, so it runs in a separate process
-with a 60 second timeout, inside `verify/work`, with every `ANTHROPIC_*`
-variable removed from its environment. It can still open local sockets,
-which the handshakes need, so run fix mode on your own machine or a
-throwaway one, not on a server with secrets on it.
+The patched code is written by a model, so it never runs as is. It is first
+bundled with the check into one JavaScript file (a patch that doesn't build
+fails right there). That file then runs in a new Node process under Node's
+permission model, which lets it read only its scratch copy, and not write
+files or start other processes. So it can't read your `.env` or anything else
+on the machine. Its environment holds no API key, and it has a 60 second
+timeout. Node's permission model doesn't cover the network, so the code can
+still open sockets (the handshakes need that). Run fix mode on your own
+machine, not on a server.
+
+The TLS check needs OpenSSL 3.5 or later in Node (`node -p process.versions.openssl`).
+On an older build it reports that it can't check and skips the case rather
+than calling the patch a failure, so no paid run is spent on it.
 
 ## AI help
 

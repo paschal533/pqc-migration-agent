@@ -1,22 +1,21 @@
 // Check a patched TLS server for real.
 //
-//   tsx checks/tls.ts <module file> <export name>
+//   node <bundled check> <export name>
 //
 // Run with the working directory set to the patched copy. The export must be
 // a tls.Server that is not listening yet (like the sample repo's server). The
-// check copies a throwaway certificate in as server.key and server.crt,
-// starts the server on a free local port, and connects twice:
+// check starts it on a free local port and connects twice:
 //   a client offering only X25519MLKEM768 must connect (hybrid accepted)
 //   a client offering only X25519 must connect (older clients still work)
 // It prints one JSON line with the results.
 
-import { copyFileSync } from "node:fs";
-import path from "node:path";
+// "@patched" is the patched file. src/verify.ts bundles this check together
+// with it, and copies the test certificate in as server.key and server.crt
+// before it starts, so the check runs as one plain JS file with no loader.
 import tls from "node:tls";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import * as patched from "@patched";
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const [file, exportName] = process.argv.slice(2);
+const [exportName] = process.argv.slice(2);
 const result: Record<string, unknown> = { kind: "tls", openssl: process.versions.openssl };
 
 function connect(port: number, group: string): Promise<string> {
@@ -32,12 +31,17 @@ function connect(port: number, group: string): Promise<string> {
   });
 }
 
+// The hybrid group needs OpenSSL 3.5 or later. On an older build the check
+// can't tell a good patch from a bad one, so it says so instead of failing.
+const [major, minor] = process.versions.openssl.split(".").map(Number);
+if (major < 3 || (major === 3 && minor < 5)) {
+  console.log(JSON.stringify({ ...result, pass: false, unsupported: `OpenSSL ${process.versions.openssl} has no X25519MLKEM768 (needs 3.5 or later)` }));
+  process.exit(0);
+}
+
 let server: unknown;
 try {
-  copyFileSync(path.join(here, "..", "certs", "test-only.key"), "server.key");
-  copyFileSync(path.join(here, "..", "certs", "test-only.crt"), "server.crt");
-  const mod = await import(pathToFileURL(path.resolve(file)).href);
-  server = mod[exportName];
+  server = (patched as Record<string, unknown>)[exportName];
   if (!(server instanceof tls.Server)) throw new Error(`${exportName} is not exported as a tls.Server`);
   const s = server;
   await new Promise<void>((resolve) => s.listen(0, "127.0.0.1", () => resolve()));

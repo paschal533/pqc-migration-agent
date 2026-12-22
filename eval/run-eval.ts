@@ -108,11 +108,18 @@ async function main(): Promise<void> {
   // In fix mode, also run each check on the unpatched case. It must fail, or
   // the check proves nothing about a patch.
   let originalsPassing = 0;
+  const cantCheck = new Set<string>();
   if (fixMode) {
     for (const name of names) {
       const copy = makeScratchCopy(path.join(here, "cases", name), `${name}-original`);
       const check = await runCheck(expected[name].verify!, copy);
       removeScratchCopy(copy);
+      if (check.unsupported) {
+        // No point paying for an agent run whose patch can't be checked here.
+        cantCheck.add(name);
+        console.log(`Unpatched ${name}: ${describeCheck(check)}. Skipping this case.`);
+        continue;
+      }
       if (check.pass) originalsPassing++;
       console.log(`Unpatched ${name}: ${check.pass ? "PASSES (the check is broken)" : "fails, as it should"}. ${describeCheck(check)}`);
     }
@@ -144,7 +151,9 @@ async function main(): Promise<void> {
   let spent = saved.reduce((sum, c) => sum + (c.costDollars ?? 0), 0);
   if (saved.length) console.log(`Resuming: ${saved.length} finished case runs found, ${formatDollars(spent)} already spent.\n`);
 
-  const jobs = names.flatMap((name) => Array.from({ length: trials }, (_, i) => ({ name, trial: i + 1 })));
+  const jobs = names
+    .filter((name) => !cantCheck.has(name))
+    .flatMap((name) => Array.from({ length: trials }, (_, i) => ({ name, trial: i + 1 })));
   let stoppedForBudget = false;
 
   for (const [index, job] of jobs.entries()) {

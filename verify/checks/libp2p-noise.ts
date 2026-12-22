@@ -1,6 +1,6 @@
 // Check a patched libp2p node for real.
 //
-//   tsx checks/libp2p-noise.ts <module file> <export name>
+//   node <bundled check> <export name>
 //
 // The export must be a function that creates a libp2p node (like the sample
 // repo's startNode). The check builds two patched nodes and one node that
@@ -9,14 +9,16 @@
 //   classical -> patched must still connect, on classical /noise
 // It prints one JSON line with what was negotiated.
 
-import { pathToFileURL } from "node:url";
+// "@patched" is the patched file. src/verify.ts bundles this check together
+// with it, so the check runs as one plain JS file with no loader.
+import * as patched from "@patched";
 import { createLibp2p, type Libp2p } from "libp2p";
 import { tcp } from "@libp2p/tcp";
 import { yamux } from "@libp2p/yamux";
 import { noise } from "@libp2p/noise";
 import { NOISE_HFS_PROTOCOL_ID } from "noise-hfs-pr3762";
 
-const [file, exportName] = process.argv.slice(2);
+const [exportName] = process.argv.slice(2);
 const result: Record<string, unknown> = { kind: "libp2p-noise", expectedHybrid: NOISE_HFS_PROTOCOL_ID };
 const nodes: Libp2p[] = [];
 
@@ -27,8 +29,7 @@ function localAddr(node: Libp2p) {
 }
 
 try {
-  const mod = await import(pathToFileURL(file).href);
-  const factory = mod[exportName];
+  const factory = (patched as Record<string, unknown>)[exportName];
   if (typeof factory !== "function") throw new Error(`${exportName} is not exported as a function`);
 
   const a: Libp2p = await factory();
