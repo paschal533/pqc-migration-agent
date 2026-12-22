@@ -235,9 +235,22 @@ timeout. Node's permission model doesn't cover the network, so the code can
 still open sockets (the handshakes need that). Run fix mode on your own
 machine, not on a server.
 
+First live fix-mode run, December 22, 2026, with `claude-opus-5-5` at effort
+`high`, one trial, on Windows. On the libp2p Noise case the agent's own patch
+passed the real check: two patched nodes negotiated
+`/noise-mlkem768-hfs/0.2.0`, and a classical node still connected over
+`/noise` (5 turns, 46 seconds, $0.12). That is one case and one trial, so it
+shows the check works end to end, not how often the agent gets it right. The
+TLS case couldn't be checked on that run, because that Node had OpenSSL 3.0
+(see below).
+
 The TLS check needs OpenSSL 3.5 or later in Node (`node -p process.versions.openssl`).
 On an older build it reports that it can't check and skips the case rather
-than calling the patch a failure, so no paid run is spent on it.
+than calling the patch a failure, so no paid run is spent on it. The version
+test runs before the patched file loads, because a patch that names the hybrid
+group can throw while loading on old OpenSSL. Any other error while checking
+the unpatched sample also skips the case, since a check that can't run proves
+nothing either way.
 
 ## AI help
 

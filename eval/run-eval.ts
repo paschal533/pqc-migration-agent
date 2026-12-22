@@ -120,6 +120,13 @@ async function main(): Promise<void> {
         console.log(`Unpatched ${name}: ${describeCheck(check)}. Skipping this case.`);
         continue;
       }
+      if (check.details.error) {
+        // The check itself broke on the original, so a fail here proves
+        // nothing, and a patch couldn't be judged either.
+        cantCheck.add(name);
+        console.log(`Unpatched ${name}: the check couldn't run (${describeCheck(check)}). Skipping this case.`);
+        continue;
+      }
       if (check.pass) originalsPassing++;
       console.log(`Unpatched ${name}: ${check.pass ? "PASSES (the check is broken)" : "fails, as it should"}. ${describeCheck(check)}`);
     }

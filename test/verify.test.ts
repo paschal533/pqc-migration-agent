@@ -2,7 +2,9 @@
 // (node verify/fetch-pr3762.mjs, then npm install in verify/), and are
 // skipped without it.
 
-import { readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { makeScratchCopy, permissionFlag, removeScratchCopy, runCheck, verifyReady, type VerifySpec } from "../src/verify.js";
@@ -103,5 +105,32 @@ describe.skipIf(!verifyReady())("real handshake checks", { timeout: 120_000 }, (
     const r = await check("tls-server-curves", tlsSpec, () => "export const server = 42\n");
     expect(r.pass).toBe(false);
     expect(r.details.error).toMatch(/not exported as a tls.Server/);
+  });
+});
+
+describe("TLS check on an OpenSSL older than 3.5", () => {
+  it("says it can't check before the patched file even loads", async () => {
+    // A patch naming X25519MLKEM768 can throw while it loads on old OpenSSL.
+    // Fake an old version and use a patched file that throws on load: the
+    // check must answer "unsupported" instead of crashing.
+    const dir = mkdtempSync(path.join(os.tmpdir(), "pqc-openssl-"));
+    try {
+      writeFileSync(path.join(dir, "throws.ts"), 'throw new Error("patched file loaded first")\n');
+      writeFileSync(path.join(dir, "fake.mjs"), "Object.defineProperty(process.versions, 'openssl', { value: '3.0.16' })\n");
+      const { build } = await import("esbuild");
+      await build({
+        entryPoints: [path.join(__dirname, "..", "verify", "checks", "tls.ts")],
+        bundle: true,
+        platform: "node",
+        format: "esm",
+        outfile: path.join(dir, "check.mjs"),
+        alias: { "@patched": path.join(dir, "throws.ts") },
+        logLevel: "silent",
+      });
+      const out = execFileSync(process.execPath, ["--import", "./fake.mjs", "check.mjs", "server"], { cwd: dir, encoding: "utf8" });
+      expect(JSON.parse(out.trim())).toMatchObject({ pass: false, unsupported: expect.stringContaining("3.0.16") });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

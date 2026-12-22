@@ -12,6 +12,8 @@
 // "@patched" is the patched file. src/verify.ts bundles this check together
 // with it, and copies the test certificate in as server.key and server.crt
 // before it starts, so the check runs as one plain JS file with no loader.
+// The OpenSSL check comes first, so it runs before the patched file loads.
+import "./openssl-guard.js";
 import tls from "node:tls";
 import * as patched from "@patched";
 
@@ -29,14 +31,6 @@ function connect(port: number, group: string): Promise<string> {
     );
     socket.on("error", (err: NodeJS.ErrnoException) => resolve(`failed: ${err.code ?? err.message}`));
   });
-}
-
-// The hybrid group needs OpenSSL 3.5 or later. On an older build the check
-// can't tell a good patch from a bad one, so it says so instead of failing.
-const [major, minor] = process.versions.openssl.split(".").map(Number);
-if (major < 3 || (major === 3 && minor < 5)) {
-  console.log(JSON.stringify({ ...result, pass: false, unsupported: `OpenSSL ${process.versions.openssl} has no X25519MLKEM768 (needs 3.5 or later)` }));
-  process.exit(0);
 }
 
 let server: unknown;
