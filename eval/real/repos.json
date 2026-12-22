@@ -1,0 +1,42 @@
+[
+  {
+    "name": "helia",
+    "url": "https://github.com/ipfs/helia",
+    "commit": "bd3a1a979557cb71db1a3d83b244e668af375e95"
+  },
+  {
+    "name": "lodestar",
+    "url": "https://github.com/ChainSafe/lodestar",
+    "commit": "368658b8a65d5a57f6d69889e32b06997c6579c0"
+  },
+  {
+    "name": "sigstore-js",
+    "url": "https://github.com/sigstore/sigstore-js",
+    "commit": "74f9fea2a1a7e50378ab58650273edabb63df195"
+  },
+  {
+    "name": "node-jsonwebtoken",
+    "url": "https://github.com/auth0/node-jsonwebtoken",
+    "commit": "b924272f29192e12926b5414546f7c5bfcc9579d"
+  },
+  {
+    "name": "js-waku",
+    "url": "https://github.com/waku-org/js-waku",
+    "commit": "0ca94f3c8beda0fba2962c3daae17b3ec689ae49"
+  },
+  {
+    "name": "ssh2",
+    "url": "https://github.com/mscdex/ssh2",
+    "commit": "5b50c54565fd3363d7f62a00a94107b0fd234dea"
+  },
+  {
+    "name": "node-saml",
+    "url": "https://github.com/node-saml/node-saml",
+    "commit": "3d083fb2e55765c1e1dcbc853f99ffbb498bb2e4"
+  },
+  {
+    "name": "orbitdb",
+    "url": "https://github.com/orbitdb/orbitdb",
+    "commit": "47fed0aa99b92c6e72d9f5f7f1f8384992b43ef7"
+  }
+]
