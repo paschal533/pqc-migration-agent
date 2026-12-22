@@ -151,31 +151,34 @@ isn't really in the file.
 The eval always scores two baselines with no AI next to the agent, using the
 same grader.
 
-Live run on December 22, 2026, with `claude-opus-5-5` at effort `high`, one
-trial per case, run on Windows:
+Live run on December 22, 2026, with `claude-opus-5-5` at effort `high`,
+three trials per case (66 case runs), run on Windows:
 
 | Arm | Passed |
 |---|---|
 | Scanner exact | 22 of 22 |
 | Do nothing | 2 of 22 |
 | No-AI rule (template proposal per hit, skip files with PQ code) | 19 of 22 |
-| Agent | 22 of 22 |
+| Agent | 66 of 66 (every case passed in all three trials) |
 
-The whole agent run cost $1.30 and took 506 seconds (8 to 44 seconds and 3 to
-6 turns per case).
+The agent runs cost $3.78 and took 1411 seconds in total (7 to 35 seconds and
+3 to 6 turns per case run). An earlier one-trial run the same day also passed
+22 of 22 for $1.30, so that's 88 of 88 case runs across the two runs.
 
 What this does and doesn't show. The agent passed the three cases the rule
-can't: skipping crypto that only lives in tests and a dev script, keeping the
-classical fallbacks in the ssh2-style case, and finding the key exchange the
-scanner misses because its curve name comes from config. But these are 22
-small cases we wrote ourselves, scored from one trial each, so the set is now
-at its ceiling and can't show where the agent fails. The labelled real-repo
-eval in `eval/real` is the next step for that.
+can't, every time: skipping crypto that only lives in tests and a dev script,
+keeping the classical fallbacks in the ssh2-style case, and finding the key
+exchange the scanner misses because its curve name comes from config. Three
+trials agreeing means the result isn't luck on a single run. But these are 22
+small cases we wrote ourselves, so the set is at its ceiling and can't show
+where the agent fails. The labelled real-repo eval in `eval/real` is the next
+step for that.
 
 ```bash
 npx tsx eval/run-eval.ts                                   # scanner and baselines, free
 npx tsx --env-file=.env eval/run-eval.ts --live --case node-ecdh-session --max-dollars 1
 npx tsx --env-file=.env eval/run-eval.ts --live --max-dollars 10
+npx tsx --env-file=.env eval/run-eval.ts --live --trials 3 --max-dollars 20
 npx tsx --env-file=.env eval/run-eval.ts --live --resume eval/results/<run folder>
 ```
 
