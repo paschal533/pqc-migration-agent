@@ -263,10 +263,6 @@ group can throw while loading on old OpenSSL. Any other error while checking
 the unpatched sample also skips the case, since a check that can't run proves
 nothing either way.
 
-## AI help
-
-<!-- PASCHAL: one plain line, in your own words, on what Claude built and what you decided, designed and checked. -->
-
 ## Limits
 
 - Fix mode checks two cases so far, one libp2p Noise and one TLS. The other
