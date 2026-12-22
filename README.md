@@ -111,7 +111,7 @@ passes the limit.
 
 On Windows PowerShell, call `npx tsx` directly as above rather than
 `npm run ... -- args`, because PowerShell can drop the `--` and npm then
-swallows the options.
+swallows the options. The live run above was done this way on Windows.
 
 ```powershell
 npx tsx --env-file=.env src/bin.ts C:\path\to\repo --verbose --out report.md --max-dollars 2
@@ -151,16 +151,26 @@ isn't really in the file.
 The eval always scores two baselines with no AI next to the agent, using the
 same grader.
 
+Live run on December 22, 2026, with `claude-opus-5-5` at effort `high`, one
+trial per case, run on Windows:
+
 | Arm | Passed |
 |---|---|
 | Scanner exact | 22 of 22 |
 | Do nothing | 2 of 22 |
 | No-AI rule (template proposal per hit, skip files with PQ code) | 19 of 22 |
-| Agent | Not run live yet |
+| Agent | 22 of 22 |
 
-The rule baseline passing 19 is the honest headline. Most of these cases
-check that the plumbing works, and only the three judgment cases are out of
-the rule's reach. A harder eval on real repositories is the next step.
+The whole agent run cost $1.30 and took 506 seconds (8 to 44 seconds and 3 to
+6 turns per case).
+
+What this does and doesn't show. The agent passed the three cases the rule
+can't: skipping crypto that only lives in tests and a dev script, keeping the
+classical fallbacks in the ssh2-style case, and finding the key exchange the
+scanner misses because its curve name comes from config. But these are 22
+small cases we wrote ourselves, scored from one trial each, so the set is now
+at its ceiling and can't show where the agent fails. The labelled real-repo
+eval in `eval/real` is the next step for that.
 
 ```bash
 npx tsx eval/run-eval.ts                                   # scanner and baselines, free
